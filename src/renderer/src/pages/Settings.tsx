@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import {
-  Settings as SettingsIcon,
   HardDrive,
   Folder,
   DownloadCloud,
@@ -15,11 +14,10 @@ import {
   Check,
   Lock,
   KeyRound,
-  ShieldAlert,
-  Unlock,
   Eye,
   EyeOff,
-  X
+  X,
+  RotateCcw
 } from 'lucide-react'
 import Header from '../components/layout/Header'
 import { BackupItem, AuthSettings } from '../types'
@@ -28,6 +26,7 @@ export const Settings: React.FC = () => {
   const [backupPath, setBackupPath] = useState<string>('')
   const [drivePath, setDrivePath] = useState<string>('')
   const [backups, setBackups] = useState<BackupItem[]>([])
+  const [appVersion, setAppVersion] = useState<string>('1.0.0')
 
   const [officeName, setOfficeName] = useState<string>('Alan & Alan Hukuk Bürosu')
   const [officeNameInput, setOfficeNameInput] = useState<string>('Alan & Alan Hukuk Bürosu')
@@ -44,8 +43,21 @@ export const Settings: React.FC = () => {
   const [authSettings, setAuthSettings] = useState<AuthSettings>({
     pinEnabled: false,
     autoLockMinutes: 15,
-    encryptBackups: false
+    encryptBackups: false,
+    hasBackupPassphrase: false
   })
+  const [backupPassModalOpen, setBackupPassModalOpen] = useState<boolean>(false)
+  const [backupPassInput, setBackupPassInput] = useState<string>('')
+  const [backupPassConfirm, setBackupPassConfirm] = useState<string>('')
+  const [backupPassError, setBackupPassError] = useState<string | null>(null)
+  const [backupPassSubmitting, setBackupPassSubmitting] = useState<boolean>(false)
+  const [enableEncryptAfterPass, setEnableEncryptAfterPass] = useState<boolean>(false)
+
+  const [restoreModalOpen, setRestoreModalOpen] = useState<boolean>(false)
+  const [restoreFilePath, setRestoreFilePath] = useState<string>('')
+  const [restorePassphrase, setRestorePassphrase] = useState<string>('')
+  const [restoreError, setRestoreError] = useState<string | null>(null)
+  const [restoreSubmitting, setRestoreSubmitting] = useState<boolean>(false)
   const [pinModalOpen, setPinModalOpen] = useState<boolean>(false)
   const [pinModalType, setPinModalType] = useState<'set' | 'change' | 'remove'>('set')
   const [currentPin, setCurrentPin] = useState<string>('')
@@ -61,16 +73,20 @@ export const Settings: React.FC = () => {
   const loadSettingsAndBackups = useCallback(async () => {
     try {
       setLoading(true)
-      const [driveSetting, localSetting, officeSetting, backupList, auth] = await Promise.all([
+      const [driveSetting, backupDir, officeSetting, backupList, auth, version] = await Promise.all([
         window.api.settings.get('google_drive_path'),
-        window.api.settings.get('local_backup_path'),
+        window.api.backup.getDir().catch(() => ''),
         window.api.settings.get('office_name'),
         window.api.backup.getList(),
-        window.api.auth.getSettings()
+        window.api.auth.getSettings(),
+        window.api.app.getVersion().catch(() => '1.0.0')
       ])
 
       if (auth) {
         setAuthSettings(auth)
+      }
+      if (version) {
+        setAppVersion(version)
       }
 
       // Drive path extraction with safe type checking
@@ -80,11 +96,8 @@ export const Settings: React.FC = () => {
         setDrivePath(String((driveSetting as Record<string, any>)['google_drive_path'] || ''))
       }
 
-      // Local path extraction
-      if (typeof localSetting === 'string') {
-        setBackupPath(localSetting)
-      } else if (localSetting && typeof localSetting === 'object' && 'local_backup_path' in localSetting) {
-        setBackupPath(String((localSetting as Record<string, any>)['local_backup_path'] || ''))
+      if (typeof backupDir === 'string' && backupDir) {
+        setBackupPath(backupDir)
       }
 
       // Office Name extraction
@@ -254,11 +267,101 @@ export const Settings: React.FC = () => {
   const handleToggleEncryptBackups = async () => {
     try {
       const nextVal = !authSettings.encryptBackups
+      if (nextVal && !authSettings.hasBackupPassphrase) {
+        setBackupPassInput('')
+        setBackupPassConfirm('')
+        setBackupPassError(null)
+        setEnableEncryptAfterPass(true)
+        setBackupPassModalOpen(true)
+        return
+      }
       await window.api.auth.updateSettings({ encryptBackups: nextVal })
       setAuthSettings((prev) => ({ ...prev, encryptBackups: nextVal }))
       window.dispatchEvent(new CustomEvent('app-auth-changed'))
     } catch (err) {
       console.error('Encrypt backups toggle failed:', err)
+    }
+  }
+
+  const handleOpenBackupPassModal = () => {
+    setBackupPassInput('')
+    setBackupPassConfirm('')
+    setBackupPassError(null)
+    setEnableEncryptAfterPass(false)
+    setBackupPassModalOpen(true)
+  }
+
+  const handleSaveBackupPassphrase = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBackupPassError(null)
+
+    if (!backupPassInput || backupPassInput.length < 6) {
+      setBackupPassError('Yedek kurtarma parolası en az 6 karakter olmalıdır.')
+      return
+    }
+    if (backupPassInput !== backupPassConfirm) {
+      setBackupPassError('Parolalar birbiriyle uyuşmuyor.')
+      return
+    }
+
+    try {
+      setBackupPassSubmitting(true)
+      const res = await window.api.auth.setBackupPassphrase(backupPassInput)
+      if (!res.success) {
+        setBackupPassError(res.error || 'Kurtarma parolası kaydedilemedi.')
+        return
+      }
+      if (enableEncryptAfterPass) {
+        await window.api.auth.updateSettings({ encryptBackups: true })
+      }
+      const updated = await window.api.auth.getSettings()
+      if (updated) setAuthSettings(updated)
+      setBackupPassModalOpen(false)
+      setBackupStatusMessage('✓ Yedek kurtarma parolası güvenli olarak kaydedildi.')
+      setBackupStatusType('success')
+    } catch (err: any) {
+      setBackupPassError(err?.message || 'Beklenmeyen bir hata oluştu.')
+    } finally {
+      setBackupPassSubmitting(false)
+    }
+  }
+
+  const handleStartRestore = async () => {
+    try {
+      const selected = await window.api.backup.selectFileForRestore()
+      if (!selected) return
+      setRestoreFilePath(selected)
+      setRestorePassphrase('')
+      setRestoreError(null)
+      setRestoreModalOpen(true)
+    } catch (err: any) {
+      setBackupStatusMessage('Yedek dosyası seçilemedi: ' + (err?.message || ''))
+      setBackupStatusType('error')
+    }
+  }
+
+  const handleConfirmRestore = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!restoreFilePath) return
+
+    try {
+      setRestoreSubmitting(true)
+      setRestoreError(null)
+      const res = await window.api.backup.restore(
+        restoreFilePath,
+        restorePassphrase.trim() || undefined
+      )
+      if (!res.success) {
+        setRestoreError(res.error || 'Yedek geri yüklenemedi.')
+        return
+      }
+      setRestoreModalOpen(false)
+      setBackupStatusMessage('✓ Yedek geri yüklendi! Uygulama yeniden başlatılıyor...')
+      setBackupStatusType('success')
+    } catch (err: any) {
+      setRestoreError(err?.message || 'Geri yükleme sırasında hata oluştu.')
+    } finally {
+      setRestoreSubmitting(false)
     }
   }
 
@@ -270,7 +373,11 @@ export const Settings: React.FC = () => {
     try {
       setIsBackingUp(true)
       setBackupStatusMessage(null)
-      const res = await window.api.backup.perform(drivePath || undefined)
+      const trimmedDrive = drivePath.trim()
+      if (trimmedDrive) {
+        await window.api.settings.set('google_drive_path', trimmedDrive)
+      }
+      const res = await window.api.backup.perform(trimmedDrive || undefined)
 
       if (res && res.success) {
         const msg = res.googleDriveCopied
@@ -368,18 +475,29 @@ export const Settings: React.FC = () => {
             </div>
           </div>
 
-          <button
-            onClick={handlePerformBackup}
-            disabled={isBackingUp}
-            className="flex items-center gap-2 px-5 py-2.5 bg-[#0F1B2D] hover:bg-slate-800 text-white rounded-lg text-sm font-semibold transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
-          >
-            {isBackingUp ? (
-              <RefreshCw className="w-4 h-4 animate-spin text-[#C9A84C]" />
-            ) : (
-              <DownloadCloud className="w-4 h-4 text-[#C9A84C]" />
-            )}
-            <span>{isBackingUp ? 'Yedek Alınıyor...' : 'Şimdi Yedekle'}</span>
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleStartRestore}
+              className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-sm font-semibold transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4 text-[#C9A84C]" />
+              <span>Yedekten Geri Yükle</span>
+            </button>
+
+            <button
+              onClick={handlePerformBackup}
+              disabled={isBackingUp}
+              className="flex items-center gap-2 px-5 py-2.5 bg-[#0F1B2D] hover:bg-slate-800 text-white rounded-lg text-sm font-semibold transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
+            >
+              {isBackingUp ? (
+                <RefreshCw className="w-4 h-4 animate-spin text-[#C9A84C]" />
+              ) : (
+                <DownloadCloud className="w-4 h-4 text-[#C9A84C]" />
+              )}
+              <span>{isBackingUp ? 'Yedek Alınıyor...' : 'Şimdi Yedekle'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Directory Configurations */}
@@ -609,11 +727,20 @@ export const Settings: React.FC = () => {
                 </label>
               </div>
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                Google Drive veya yerel klasörünüze aktarılan yedek kopyalarını AES-256-GCM kriptografisiyle (.enc) şifreler.
+                Google Drive veya yerel klasörünüze aktarılan yedek kopyalarını kurtarma parolanızla AES-256-GCM (.enc) olarak şifreler.
               </p>
             </div>
-            <div className="mt-2 text-[10px] text-slate-400 font-mono">
-              Durum: {authSettings.encryptBackups ? 'AES-256 Kriptolu Aktif' : 'Standart SQLite Kopyası'}
+            <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400 font-mono">
+              <span>
+                Durum: {authSettings.encryptBackups ? 'AES-256 Kriptolu Aktif' : 'Standart SQLite Kopyası'}
+              </span>
+              <button
+                type="button"
+                onClick={handleOpenBackupPassModal}
+                className="text-[#C9A84C] hover:underline font-sans font-semibold cursor-pointer"
+              >
+                {authSettings.hasBackupPassphrase ? 'Parolayı Değiştir' : 'Parola Belirle'}
+              </button>
             </div>
           </div>
         </div>
@@ -720,7 +847,7 @@ export const Settings: React.FC = () => {
               Yazılım Versiyonu
             </span>
             <div className="flex items-center gap-2">
-              <span className="font-mono font-bold text-slate-800 text-sm">LexLedger v1.0.0</span>
+              <span className="font-mono font-bold text-slate-800 text-sm">LexLedger v{appVersion}</span>
               <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <ShieldCheck className="w-3 h-3" />
                 Güncel Sürüm
@@ -734,8 +861,8 @@ export const Settings: React.FC = () => {
 
         <div className="p-4 bg-slate-50/50 rounded-lg border border-slate-100 text-xs text-slate-500 leading-relaxed">
           Bu yazılım {officeName} için özel olarak geliştirilmiş kurumsal dava,
-          vekalet ücreti ve mali operasyon takip platformudur. Tüm verileriniz yerel SQLite şifreli
-          veritabanında saklanır ve üçüncü şahıslarla paylaşılmaz.
+          vekalet ücreti ve mali operasyon takip platformudur. Tüm verileriniz yerel SQLite
+          veritabanında saklanır; alınan yedekler ise isteğe bağlı olarak AES-256-GCM ile şifrelenir ve üçüncü şahıslarla paylaşılmaz.
         </div>
       </div>
 
@@ -884,6 +1011,146 @@ export const Settings: React.FC = () => {
                     {pinModalType === 'change' && 'PIN Kodunu Güncelle'}
                     {pinModalType === 'remove' && 'Kilidi Kaldır'}
                   </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Backup Passphrase Modal */}
+      {backupPassModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 bg-[#0F1B2D] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="w-5 h-5 text-[#C9A84C]" />
+                <h3 className="font-bold text-sm tracking-tight">Yedek Kurtarma Parolası Belirle</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBackupPassModalOpen(false)}
+                className="text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveBackupPassphrase} className="p-6 space-y-4">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Bu parola şifreli (<code>.db.enc</code>) yedeklerinizi başka bir bilgisayarda veya PIN değiştiğinde geri yüklemek için kullanılır. Parolayı kaybetmeyin.
+              </p>
+              {backupPassError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{backupPassError}</span>
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Kurtarma Parolası (En az 6 karakter)
+                </label>
+                <input
+                  type="password"
+                  value={backupPassInput}
+                  onChange={(e) => setBackupPassInput(e.target.value)}
+                  required
+                  autoFocus
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C9A84C]/50 focus:border-[#C9A84C]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Kurtarma Parolası Tekrarı
+                </label>
+                <input
+                  type="password"
+                  value={backupPassConfirm}
+                  onChange={(e) => setBackupPassConfirm(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C9A84C]/50 focus:border-[#C9A84C]"
+                />
+              </div>
+              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setBackupPassModalOpen(false)}
+                  disabled={backupPassSubmitting}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="submit"
+                  disabled={backupPassSubmitting}
+                  className="px-5 py-2 text-xs font-bold rounded-lg bg-[#0F1B2D] hover:bg-slate-800 text-white cursor-pointer disabled:opacity-50"
+                >
+                  {backupPassSubmitting ? 'Kaydediliyor...' : 'Parolayı Kaydet'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Restore Backup Modal */}
+      {restoreModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 bg-[#0F1B2D] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <RotateCcw className="w-5 h-5 text-[#C9A84C]" />
+                <h3 className="font-bold text-sm tracking-tight">Yedekten Geri Yükle</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRestoreModalOpen(false)}
+                className="text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmRestore} className="p-6 space-y-4">
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
+                Mevcut veritabanının güvenlik yedeği otomatik alındıktan sonra seçilen yedek yüklenecek ve uygulama yeniden başlatılacaktır.
+              </div>
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-mono text-slate-700 break-all">
+                {restoreFilePath}
+              </div>
+              {restoreError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{restoreError}</span>
+                </div>
+              )}
+              {restoreFilePath.endsWith('.enc') && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Yedek Kurtarma Parolası (Bu cihazda kayıtlıysa boş bırakabilirsiniz)
+                  </label>
+                  <input
+                    type="password"
+                    value={restorePassphrase}
+                    onChange={(e) => setRestorePassphrase(e.target.value)}
+                    placeholder="Kurtarma parolası..."
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C9A84C]/50 focus:border-[#C9A84C]"
+                  />
+                </div>
+              )}
+              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setRestoreModalOpen(false)}
+                  disabled={restoreSubmitting}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="submit"
+                  disabled={restoreSubmitting}
+                  className="px-5 py-2 text-xs font-bold rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-50"
+                >
+                  {restoreSubmitting ? 'Geri Yükleniyor...' : 'Onayla ve Geri Yükle'}
                 </button>
               </div>
             </form>

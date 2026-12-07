@@ -10,7 +10,6 @@ import {
   Clock,
   Briefcase,
   UserCheck,
-  CreditCard,
   FileText,
   Eye,
   EyeOff
@@ -28,6 +27,7 @@ import {
 import StatCard from '../components/ui/StatCard'
 import Header from '../components/layout/Header'
 import { MonthlyStats, MonthlyChartData, RecentActivityItem } from '../types'
+import { formatTrDate } from '../utils/date'
 
 const MONTH_NAMES = [
   'Ocak',
@@ -69,14 +69,16 @@ export const Dashboard: React.FC = () => {
       setError(null)
 
       const [monthlyStatsRes, receivablesRes, chartRes, activityRes] = await Promise.all([
-        window.api.dashboard.getMonthlyStats(selectedMonth, selectedYear),
+        window.api.dashboard.getMonthlyStats(selectedYear, selectedMonth),
         window.api.dashboard.getTotalReceivables(),
         window.api.dashboard.getLast6MonthsStats(),
         window.api.dashboard.getRecentActivity()
       ])
 
       setStats(monthlyStatsRes)
-      setTotalReceivables(typeof receivablesRes === 'number' ? receivablesRes : (receivablesRes?.totalReceivable ?? 0))
+      setTotalReceivables(
+        typeof receivablesRes === 'number' ? receivablesRes : (receivablesRes?.totalReceivable ?? 0)
+      )
       setChartData(chartRes || [])
       setRecentActivities(activityRes || [])
     } catch (err: any) {
@@ -365,7 +367,7 @@ export const Dashboard: React.FC = () => {
               <div className="divide-y divide-slate-100">
                 {recentActivities.slice(0, 10).map((activity) => (
                   <div
-                    key={activity.id}
+                    key={`${activity.type}-${activity.id}`}
                     className="py-3.5 flex items-center justify-between hover:bg-slate-50/60 transition-colors rounded-lg px-2"
                   >
                     <div className="flex items-center gap-3.5">
@@ -390,11 +392,7 @@ export const Dashboard: React.FC = () => {
                         </div>
                       )}
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        {new Date(activity.date).toLocaleDateString('tr-TR', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric'
-                        })}
+                        {formatTrDate(activity.date)}
                       </div>
                     </div>
                   </div>

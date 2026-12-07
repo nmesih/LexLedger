@@ -14,7 +14,6 @@ import {
   MapPin,
   Users,
   ChevronRight,
-  ExternalLink,
   Minimize2
 } from 'lucide-react'
 import { CalendarEvent, CalendarEventType } from '../../types'
@@ -88,9 +87,10 @@ export const CornerReminder: React.FC = () => {
 
     // Pop open automatically on initial boot if there are pending events and not dismissed yet
     const hasDismissed = sessionStorage.getItem(`lexledger_reminder_closed_${todayStr}`)
+    let openTimer: ReturnType<typeof setTimeout> | null = null
     if (!hasDismissed) {
       // Delay opening slightly so initial page load feels smooth
-      const openTimer = setTimeout(() => {
+      openTimer = setTimeout(() => {
         window.api?.calendar?.getByRange(todayStr, tomorrowStr).then((list) => {
           if (Array.isArray(list)) {
             const pending = list.filter((e) => e.status !== 'IPTAL' && e.status !== 'TAMAMLANDI')
@@ -100,7 +100,6 @@ export const CornerReminder: React.FC = () => {
           }
         }).catch(() => {})
       }, 1000)
-      return () => clearTimeout(openTimer)
     }
 
     // Refresh every 60 seconds
@@ -114,6 +113,7 @@ export const CornerReminder: React.FC = () => {
     window.addEventListener('focus', loadEvents)
 
     return () => {
+      if (openTimer) clearTimeout(openTimer)
       clearInterval(interval)
       window.removeEventListener('calendar-events-updated', handleUpdated)
       window.removeEventListener('toggle-reminder-panel', handleToggle)
