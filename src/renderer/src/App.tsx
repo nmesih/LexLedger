@@ -1,16 +1,17 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react'
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom'
 import Layout from './components/layout/Layout'
-import Dashboard from './pages/Dashboard'
-import Clients from './pages/Clients'
-import ClientDetail from './pages/ClientDetail'
-import Cases from './pages/Cases'
-import Fees from './pages/Fees'
-import OfficeExpenses from './pages/OfficeExpenses'
-import Reports from './pages/Reports'
-import Calendar from './pages/Calendar'
-import Settings from './pages/Settings'
 import LockScreen from './components/auth/LockScreen'
+
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Clients = lazy(() => import('./pages/Clients'))
+const ClientDetail = lazy(() => import('./pages/ClientDetail'))
+const Cases = lazy(() => import('./pages/Cases'))
+const Fees = lazy(() => import('./pages/Fees'))
+const OfficeExpenses = lazy(() => import('./pages/OfficeExpenses'))
+const Reports = lazy(() => import('./pages/Reports'))
+const Calendar = lazy(() => import('./pages/Calendar'))
+const Settings = lazy(() => import('./pages/Settings'))
 
 export const App: React.FC = () => {
   const [isLocked, setIsLocked] = useState<boolean>(false)
@@ -100,20 +101,28 @@ export const App: React.FC = () => {
 
   return (
     <HashRouter>
-      <Routes>
-        <Route path="/" element={<Layout />}>
-          <Route index element={<Dashboard />} />
-          <Route path="clients" element={<Clients />} />
-          <Route path="clients/:id" element={<ClientDetail />} />
-          <Route path="cases" element={<Cases />} />
-          <Route path="fees" element={<Fees />} />
-          <Route path="office-expenses" element={<OfficeExpenses />} />
-          <Route path="reports" element={<Reports />} />
-          <Route path="calendar" element={<Calendar />} />
-          <Route path="settings" element={<Settings />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
+      <Suspense
+        fallback={
+          <div className="h-screen w-screen flex items-center justify-center bg-slate-100 text-slate-500 text-sm">
+            Yükleniyor...
+          </div>
+        }
+      >
+        <Routes>
+          <Route path="/" element={<Layout />}>
+            <Route index element={<Dashboard />} />
+            <Route path="clients" element={<Clients />} />
+            <Route path="clients/:id" element={<ClientDetail />} />
+            <Route path="cases" element={<Cases />} />
+            <Route path="fees" element={<Fees />} />
+            <Route path="office-expenses" element={<OfficeExpenses />} />
+            <Route path="reports" element={<Reports />} />
+            <Route path="calendar" element={<Calendar />} />
+            <Route path="settings" element={<Settings />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </Suspense>
     </HashRouter>
   )
 }

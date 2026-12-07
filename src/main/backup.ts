@@ -29,11 +29,16 @@ export class BackupManager {
   private authManager?: AuthManager
   public readonly backupDir: string
 
-  constructor(db: Database, userDataPath: string, authManager?: AuthManager) {
+  constructor(
+    db: Database,
+    userDataPath: string,
+    authManager?: AuthManager,
+    backupDirOverride?: string
+  ) {
     this.db = db
     this.userDataPath = userDataPath
     this.authManager = authManager
-    this.backupDir = join(os.homedir(), 'Documents', 'LexLedger', 'backups')
+    this.backupDir = backupDirOverride || join(os.homedir(), 'Documents', 'LexLedger', 'backups')
     this.ensureDir(this.backupDir)
   }
 
@@ -78,17 +83,29 @@ export class BackupManager {
 
       let isEncrypted = false
       if (shouldEncrypt && this.authManager) {
-        const encFilePath = `${backupFilePath}.enc`
-        const encSuccess = await this.authManager.encryptFile(backupFilePath, encFilePath)
-        if (encSuccess) {
-          // Replace unencrypted backup with encrypted one in backups directory
+        if (!this.authManager.hasBackupPassphrase()) {
           try {
             fs.unlinkSync(backupFilePath)
           } catch {}
-          backupFilePath = encFilePath
-          backupFileName = `${backupFileName}.enc`
-          isEncrypted = true
+          return {
+            success: false,
+            error: 'Şifreli yedekleme etkin ancak yedek kurtarma parolası tanımlanmamış.'
+          }
         }
+        const encFilePath = `${backupFilePath}.enc`
+        const encSuccess = await this.authManager.encryptFile(backupFilePath, encFilePath)
+        if (!encSuccess) {
+          try {
+            fs.unlinkSync(backupFilePath)
+          } catch {}
+          return { success: false, error: 'Yedek dosyası şifrelenemedi.' }
+        }
+        try {
+          fs.unlinkSync(backupFilePath)
+        } catch {}
+        backupFilePath = encFilePath
+        backupFileName = `${backupFileName}.enc`
+        isEncrypted = true
       }
 
       // Check if Google Drive path or secondary backup folder is set in settings or passed
@@ -174,6 +191,81 @@ export class BackupManager {
     } catch (error) {
       console.error('Failed to get backup list:', error)
       return []
+    }
+  }
+
+  public async restoreBackup(
+    sourceFilePath: string,
+    passphrase?: string
+  ): Promise<{ success: boolean; error?: string; requiresRelaunch?: boolean }> {
+    const targetDbPath = this.db.dbPath || join(this.userDataPath, 'lexledger.db')
+    const tempRestorePath = `${targetDbPath}.restore.tmp`
+
+    try {
+      if (!sourceFilePath || !fs.existsSync(sourceFilePath)) {
+        return { success: false, error: 'Seçilen yedek dosyası bulunamadı.' }
+      }
+
+      if (sourceFilePath.endsWith('.enc')) {
+        if (!this.authManager) {
+          return { success: false, error: 'Şifre çözme yöneticisi hazır değil.' }
+        }
+        const decRes = await this.authManager.decryptFileWithResult(
+          sourceFilePath,
+          tempRestorePath,
+          passphrase
+        )
+        if (!decRes.success) {
+          if (fs.existsSync(tempRestorePath)) {
+            try { fs.unlinkSync(tempRestorePath) } catch {}
+          }
+          return { success: false, error: decRes.error || 'Şifreli yedek çözülemedi.' }
+        }
+      } else {
+        fs.copyFileSync(sourceFilePath, tempRestorePath)
+      }
+
+      // Validate SQLite header ("SQLite format 3\0")
+      const fd = fs.openSync(tempRestorePath, 'r')
+      const header = Buffer.alloc(16)
+      fs.readSync(fd, header, 0, 16, 0)
+      fs.closeSync(fd)
+      if (!header.equals(Buffer.from('SQLite format 3\0', 'utf-8'))) {
+        try { fs.unlinkSync(tempRestorePath) } catch {}
+        return { success: false, error: 'Seçilen dosya geçerli bir SQLite veritabanı değil.' }
+      }
+
+      // Take a safety snapshot of current DB before replacing
+      this.ensureDir(this.backupDir)
+      if (fs.existsSync(targetDbPath)) {
+        const safetyPath = join(this.backupDir, `lexledger_pre_restore_${Date.now()}.db`)
+        try {
+          await this.db.getSqlite().backup(safetyPath)
+        } catch {
+          fs.copyFileSync(targetDbPath, safetyPath)
+        }
+      }
+
+      // Close DB, remove WAL/SHM, and atomically swap
+      this.db.close()
+      for (const suffix of ['-wal', '-shm', '-journal']) {
+        const sidecar = `${targetDbPath}${suffix}`
+        if (fs.existsSync(sidecar)) {
+          try { fs.unlinkSync(sidecar) } catch {}
+        }
+      }
+
+      fs.renameSync(tempRestorePath, targetDbPath)
+      return { success: true, requiresRelaunch: true }
+    } catch (error) {
+      if (fs.existsSync(tempRestorePath)) {
+        try { fs.unlinkSync(tempRestorePath) } catch {}
+      }
+      console.error('Restore backup failed:', error)
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error)
+      }
     }
   }
 

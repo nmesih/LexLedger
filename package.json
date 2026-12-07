@@ -8,6 +8,8 @@
     "start": "electron .",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "esbuild tests/*.test.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --outdir=.tmp-test && node --test .tmp-test/*.js && rm -rf .tmp-test",
     "preview": "electron-vite preview",
     "build:mac": "electron-vite build && electron-builder --mac",
     "build:win": "electron-vite build && electron-builder --win",

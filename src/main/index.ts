@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, safeStorage } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { Database } from './database'
@@ -37,7 +37,11 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => {
-    mainWindow!.show()
+    mainWindow?.show()
+  })
+
+  mainWindow.on('closed', () => {
+    mainWindow = null
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -81,7 +85,11 @@ app.whenReady().then(() => {
   const userDataPath = app.getPath('userData')
   const dbPath = join(userDataPath, 'lexledger.db')
   db = new Database(dbPath)
-  authManager = new AuthManager(db)
+  authManager = new AuthManager(db, {
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (plain: string) => safeStorage.encryptString(plain).toString('base64'),
+    decrypt: (encoded: string) => safeStorage.decryptString(Buffer.from(encoded, 'base64'))
+  })
   backupManager = new BackupManager(db, userDataPath, authManager)
 
   // Perform startup backup
@@ -101,12 +109,76 @@ app.on('window-all-closed', () => {
   }
 })
 
+app.on('before-quit', () => {
+  if (autoBackupTimer) {
+    clearTimeout(autoBackupTimer)
+    autoBackupTimer = null
+  }
+  try {
+    db?.close()
+  } catch (err) {
+    console.error('Error closing database:', err)
+  }
+})
+
 let autoBackupTimer: NodeJS.Timeout | null = null
 function triggerAutoBackup(): void {
   if (autoBackupTimer) clearTimeout(autoBackupTimer)
   autoBackupTimer = setTimeout(() => {
     backupManager.performBackup().catch((e) => console.error('Auto backup error:', e))
   }, 3000)
+}
+
+function getPdfFontBase64(filename: string): string | null {
+  const candidatePaths = [
+    join(__dirname, '../../resources/fonts', filename),
+    join(process.resourcesPath, 'resources/fonts', filename),
+    join(process.resourcesPath, 'fonts', filename),
+    join(app.getAppPath(), 'resources/fonts', filename),
+    `/System/Library/Fonts/Supplemental/${filename === 'Arial-Bold.ttf' ? 'Arial Bold.ttf' : 'Arial.ttf'}`
+  ]
+  for (const p of candidatePaths) {
+    try {
+      if (fs.existsSync(p)) {
+        return fs.readFileSync(p).toString('base64')
+      }
+    } catch {}
+  }
+  return null
+}
+
+function decodeBufferToText(buf: Buffer): string {
+  try {
+    const utf8Text = buf.toString('utf-8')
+    if (!utf8Text.includes('\uFFFD')) {
+      return utf8Text
+    }
+  } catch {
+    // fallback
+  }
+
+  // Windows-1254 (Turkish ANSI) decoder
+  const map: Record<number, string> = {
+    0x80: '\u20AC', 0x82: '\u201A', 0x83: '\u0192', 0x84: '\u201E', 0x85: '\u2026',
+    0x86: '\u2020', 0x87: '\u2021', 0x88: '\u02C6', 0x89: '\u2030', 0x8A: '\u0160',
+    0x8B: '\u2039', 0x8C: '\u0152', 0x91: '\u2018', 0x92: '\u2019', 0x93: '\u201C',
+    0x94: '\u201D', 0x95: '\u2022', 0x96: '\u2013', 0x97: '\u2014', 0x98: '\u02DC',
+    0x99: '\u2122', 0x9A: '\u0161', 0x9B: '\u203A', 0x9C: '\u0153', 0x9F: '\u0178',
+    0xD0: 'Ğ', 0xDD: 'İ', 0xDE: 'Ş', 0xF0: 'ğ', 0xFD: 'ı', 0xFE: 'ş'
+  }
+
+  let result = ''
+  for (let i = 0; i < buf.length; i++) {
+    const b = buf[i]
+    if (b < 0x80) {
+      result += String.fromCharCode(b)
+    } else if (map[b]) {
+      result += map[b]
+    } else {
+      result += String.fromCharCode(b)
+    }
+  }
+  return result
 }
 
 function setupIpcHandlers(): void {
@@ -123,7 +195,15 @@ function setupIpcHandlers(): void {
     return true
   })
   ipcMain.handle('auth:getSettings', () => authManager.getSettings())
-  ipcMain.handle('auth:updateSettings', (_, settings) => authManager.updateSettings(settings))
+  ipcMain.handle('auth:updateSettings', (_, settings) => {
+    ensureUnlocked()
+    return authManager.updateSettings(settings)
+  })
+  ipcMain.handle('auth:setBackupPassphrase', (_, passphrase: string) => {
+    ensureUnlocked()
+    return authManager.setBackupPassphrase(passphrase)
+  })
+  ipcMain.handle('app:getVersion', () => app.getVersion())
 
   // ─── CLIENTS ───
   ipcMain.handle('clients:getAll', () => {
@@ -339,24 +419,6 @@ function setupIpcHandlers(): void {
     return db.getRecentActivity()
   })
 
-function getPdfFontBase64(filename: string): string | null {
-  const candidatePaths = [
-    join(__dirname, '../../resources/fonts', filename),
-    join(process.resourcesPath, 'resources/fonts', filename),
-    join(process.resourcesPath, 'fonts', filename),
-    join(app.getAppPath(), 'resources/fonts', filename),
-    `/System/Library/Fonts/Supplemental/${filename === 'Arial-Bold.ttf' ? 'Arial Bold.ttf' : 'Arial.ttf'}`
-  ]
-  for (const p of candidatePaths) {
-    try {
-      if (fs.existsSync(p)) {
-        return fs.readFileSync(p).toString('base64')
-      }
-    } catch {}
-  }
-  return null
-}
-
   // ─── REPORTS ───
   ipcMain.handle('reports:getYearlyStats', (_, year: number) => {
     ensureUnlocked()
@@ -391,10 +453,17 @@ function getPdfFontBase64(filename: string): string | null {
   })
   ipcMain.handle('backup:selectDirectory', async () => {
     ensureUnlocked()
-    const result = await dialog.showOpenDialog(mainWindow!, {
+    const win =
+      mainWindow && !mainWindow.isDestroyed()
+        ? mainWindow
+        : BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
+    const options: Electron.OpenDialogOptions = {
       properties: ['openDirectory'],
       title: 'Yedekleme Klasörü Seç'
-    })
+    }
+    const result = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
     if (!result.canceled && result.filePaths.length > 0) {
       return result.filePaths[0]
     }
@@ -403,6 +472,48 @@ function getPdfFontBase64(filename: string): string | null {
   ipcMain.handle('backup:getList', () => {
     ensureUnlocked()
     return backupManager.getBackupList()
+  })
+  ipcMain.handle('backup:getDir', () => {
+    ensureUnlocked()
+    return backupManager.backupDir
+  })
+  ipcMain.handle('backup:selectFileForRestore', async () => {
+    ensureUnlocked()
+    const win =
+      mainWindow && !mainWindow.isDestroyed()
+        ? mainWindow
+        : BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
+    const options: Electron.OpenDialogOptions = {
+      properties: ['openFile'],
+      title: 'Geri Yüklenecek Yedek Dosyasını Seç (.db / .db.enc)',
+      buttonLabel: 'Yedeği Seç',
+      filters: [
+        { name: 'LexLedger Yedekleri (*.db, *.enc)', extensions: ['db', 'enc'] },
+        { name: 'Tüm Dosyalar (*.*)', extensions: ['*'] }
+      ]
+    }
+    const result = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    if (!result.canceled && result.filePaths.length > 0) {
+      return result.filePaths[0]
+    }
+    return null
+  })
+  ipcMain.handle('backup:restore', async (_, sourcePath: string, passphrase?: string) => {
+    ensureUnlocked()
+    if (autoBackupTimer) {
+      clearTimeout(autoBackupTimer)
+      autoBackupTimer = null
+    }
+    const res = await backupManager.restoreBackup(sourcePath, passphrase)
+    if (res.success && res.requiresRelaunch) {
+      setTimeout(() => {
+        app.relaunch()
+        app.exit(0)
+      }, 400)
+    }
+    return res
   })
 
   // ─── NOTES ───
@@ -450,45 +561,14 @@ function getPdfFontBase64(filename: string): string | null {
     if (res > 0) triggerAutoBackup()
     return res
   })
-function decodeBufferToText(buf: Buffer): string {
-  try {
-    const utf8Text = buf.toString('utf-8')
-    if (!utf8Text.includes('\uFFFD')) {
-      return utf8Text
-    }
-  } catch {
-    // fallback
-  }
-
-  // Windows-1254 (Turkish ANSI) decoder
-  const map: Record<number, string> = {
-    0x80: '\u20AC', 0x82: '\u201A', 0x83: '\u0192', 0x84: '\u201E', 0x85: '\u2026',
-    0x86: '\u2020', 0x87: '\u2021', 0x88: '\u02C6', 0x89: '\u2030', 0x8A: '\u0160',
-    0x8B: '\u2039', 0x8C: '\u0152', 0x91: '\u2018', 0x92: '\u2019', 0x93: '\u201C',
-    0x94: '\u201D', 0x95: '\u2022', 0x96: '\u2013', 0x97: '\u2014', 0x98: '\u02DC',
-    0x99: '\u2122', 0x9A: '\u0161', 0x9B: '\u203A', 0x9C: '\u0153', 0x9F: '\u0178',
-    0xD0: 'Ğ', 0xDD: 'İ', 0xDE: 'Ş', 0xF0: 'ğ', 0xFD: 'ı', 0xFE: 'ş'
-  }
-
-  let result = ''
-  for (let i = 0; i < buf.length; i++) {
-    const b = buf[i]
-    if (b < 0x80) {
-      result += String.fromCharCode(b)
-    } else if (map[b]) {
-      result += map[b]
-    } else {
-      result += String.fromCharCode(b)
-    }
-  }
-  return result
-}
-
   ipcMain.handle('calendar:selectAndImportIcs', async () => {
     ensureUnlocked()
     try {
-      const win = mainWindow || BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
-      const result = await dialog.showOpenDialog(win, {
+      const win =
+        mainWindow && !mainWindow.isDestroyed()
+          ? mainWindow
+          : BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
+      const options: Electron.OpenDialogOptions = {
         properties: ['openFile'],
         title: 'UYAP / Mac Takvim (.ics) Dosyası Seç',
         buttonLabel: 'Takvimi İçe Aktar',
@@ -496,7 +576,10 @@ function decodeBufferToText(buf: Buffer): string {
           { name: 'Tüm Takvim Dosyaları (*.ics, *.ical)', extensions: ['ics', 'ical', 'ICS', 'ICAL'] },
           { name: 'Tüm Dosyalar (*.*)', extensions: ['*'] }
         ]
-      })
+      }
+      const result = win
+        ? await dialog.showOpenDialog(win, options)
+        : await dialog.showOpenDialog(options)
 
       if (!result.canceled && result.filePaths.length > 0) {
         const filePath = result.filePaths[0]

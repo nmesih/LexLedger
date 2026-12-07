@@ -6,15 +6,12 @@ import {
   Plus,
   UploadCloud,
   Clock,
-  MapPin,
   Scale,
   AlertCircle,
   CheckCircle2,
   Trash2,
   Edit2,
   CalendarDays,
-  FileText,
-  Filter,
   Check,
   X,
   FileUp,
@@ -28,6 +25,7 @@ import Header from '../components/layout/Header'
 import Modal from '../components/ui/Modal'
 import { MinuteRadarModal } from '../components/calendar/MinuteRadarModal'
 import { CalendarEvent, CalendarEventType, CalendarImportResult, Client, Case } from '../types'
+import { formatTrDate, getTodayYmd as getSafeTodayYmd } from '../utils/date'
 
 // Safe local date formatting helper (prevents timezone offset bugs)
 export const formatYmd = (y: number, m: number, d: number): string => {
@@ -59,11 +57,18 @@ export const findDuplicateEventIds = (list: CalendarEvent[]): number[] => {
 
   for (const ev of sorted) {
     const keys: string[] = []
-    if (ev.file_no && ev.start_date) {
-      keys.push(`file:${ev.start_date}:${ev.file_no.trim().toLowerCase()}`)
+    if (ev.ics_uid && ev.ics_uid.trim()) {
+      keys.push(`uid:${ev.ics_uid.trim()}`)
+    }
+    if (ev.file_no && ev.start_date && ev.title) {
+      keys.push(
+        `file:${ev.start_date}:${ev.file_no.trim().toLowerCase()}:${ev.title.trim().toLowerCase()}`
+      )
     }
     if (ev.start_date && ev.start_time && ev.court) {
-      keys.push(`court:${ev.start_date}:${ev.start_time.trim()}:${ev.court.trim().toLowerCase()}`)
+      keys.push(
+        `court:${ev.start_date}:${ev.start_time.trim()}:${ev.court.trim().toLowerCase()}:${ev.event_type}`
+      )
     }
     if (ev.start_date && ev.start_time && ev.title) {
       keys.push(`title:${ev.start_date}:${ev.start_time.trim()}:${ev.title.trim().toLowerCase()}`)
@@ -219,7 +224,7 @@ export const Calendar: React.FC = () => {
   const handleAddRadarEvents = async (
     newEvents: Array<{
       title: string
-      event_type: 'DURUSMA' | 'SURELI_IS'
+      event_type: CalendarEventType
       start_date: string
       start_time: string
       court: string
@@ -376,7 +381,7 @@ export const Calendar: React.FC = () => {
     setIsDraggingFile(false)
   }
 
-  const handleDrop = async (e: React.DragEvent): void => {
+  const handleDrop = async (e: React.DragEvent): Promise<void> => {
     e.preventDefault()
     e.stopPropagation()
     setIsDraggingFile(false)
@@ -404,7 +409,7 @@ export const Calendar: React.FC = () => {
     setFormData({
       title: '',
       event_type: 'DURUSMA',
-      start_date: defaultDate || new Date().toISOString().split('T')[0],
+      start_date: defaultDate || getSafeTodayYmd(),
       start_time: '09:30',
       end_date: '',
       end_time: '',
@@ -989,10 +994,7 @@ export const Calendar: React.FC = () => {
                               </span>
                             )}
                             <span className="font-bold text-slate-800 font-mono">
-                              {new Date(ev.start_date).toLocaleDateString('tr-TR', {
-                                day: 'numeric',
-                                month: 'short'
-                              })}
+                              {formatTrDate(ev.start_date, { day: 'numeric', month: 'short' })}
                               {ev.start_time && ` • ${ev.start_time}`}
                             </span>
                           </div>
@@ -1113,7 +1115,7 @@ export const Calendar: React.FC = () => {
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1">
                           <span className="flex items-center gap-1 font-mono">
                             <Clock className="w-3.5 h-3.5 text-slate-400" />
-                            {new Date(ev.start_date).toLocaleDateString('tr-TR', {
+                            {formatTrDate(ev.start_date, {
                               day: 'numeric',
                               month: 'long',
                               year: 'numeric'
@@ -1362,7 +1364,7 @@ export const Calendar: React.FC = () => {
         <Modal
           isOpen={true}
           onClose={() => setSelectedDayEvents(null)}
-          title={`${new Date(selectedDayEvents.date).toLocaleDateString('tr-TR', {
+          title={`${formatTrDate(selectedDayEvents.date, {
             day: 'numeric',
             month: 'long',
             year: 'numeric'

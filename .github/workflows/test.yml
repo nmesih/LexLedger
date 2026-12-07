@@ -26,5 +26,11 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Run TypeScript Typecheck
+        run: npm run typecheck
+
+      - name: Run Unit Tests
+        run: npm test
+
       - name: Run Build (Vite & TypeScript compilation)
         run: npm run build
