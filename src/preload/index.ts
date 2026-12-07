@@ -94,7 +94,14 @@ export const api = {
     lock: () => ipcRenderer.invoke('auth:lock'),
     getSettings: () => ipcRenderer.invoke('auth:getSettings'),
     updateSettings: (settings: { autoLockMinutes?: number; encryptBackups?: boolean }) =>
-      ipcRenderer.invoke('auth:updateSettings', settings)
+      ipcRenderer.invoke('auth:updateSettings', settings),
+    setBackupPassphrase: (passphrase: string) =>
+      ipcRenderer.invoke('auth:setBackupPassphrase', passphrase)
+  },
+
+  // ─── APP ───
+  app: {
+    getVersion: () => ipcRenderer.invoke('app:getVersion')
   },
 
   // ─── SETTINGS ───
@@ -107,7 +114,11 @@ export const api = {
   backup: {
     perform: (customDir?: string) => ipcRenderer.invoke('backup:perform', customDir),
     selectDirectory: () => ipcRenderer.invoke('backup:selectDirectory'),
-    getList: () => ipcRenderer.invoke('backup:getList')
+    getList: () => ipcRenderer.invoke('backup:getList'),
+    getDir: () => ipcRenderer.invoke('backup:getDir'),
+    selectFileForRestore: () => ipcRenderer.invoke('backup:selectFileForRestore'),
+    restore: (sourcePath: string, passphrase?: string) =>
+      ipcRenderer.invoke('backup:restore', sourcePath, passphrase)
   },
 
   // ─── NOTES ───

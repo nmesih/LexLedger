@@ -8,6 +8,8 @@ dist/
 out/
 build/
 release/
+*.tsbuildinfo
+.tmp-test/
 
 # Database & Storage (100% guarantee no user data is committed)
 *.db

@@ -16,6 +16,7 @@ import Header from '../components/layout/Header'
 import Badge from '../components/ui/Badge'
 import Modal from '../components/ui/Modal'
 import { Case, Client } from '../types'
+import { formatTrDate, getTodayYmd } from '../utils/date'
 
 export const Cases: React.FC = () => {
   const navigate = useNavigate()
@@ -40,7 +41,7 @@ export const Cases: React.FC = () => {
     file_no: '',
     status: 'DEVAM_EDIYOR' as Case['status'],
     description: '',
-    opened_at: new Date().toISOString().split('T')[0]
+    opened_at: getTodayYmd()
   })
   const [submitting, setSubmitting] = useState<boolean>(false)
   const [formError, setFormError] = useState<string | null>(null)
@@ -93,7 +94,7 @@ export const Cases: React.FC = () => {
       file_no: '',
       status: 'DEVAM_EDIYOR',
       description: '',
-      opened_at: new Date().toISOString().split('T')[0]
+      opened_at: getTodayYmd()
     })
     setFormError(null)
     setIsAddModalOpen(true)
@@ -303,13 +304,7 @@ export const Cases: React.FC = () => {
                         <Badge type={c.status} />
                       </td>
                       <td className="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap">
-                        {c.opened_at
-                          ? new Date(c.opened_at).toLocaleDateString('tr-TR', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric'
-                            })
-                          : '-'}
+                        {c.opened_at ? formatTrDate(c.opened_at) : '-'}
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         <span className="inline-flex p-1 text-slate-400 group-hover:text-[#C9A84C] group-hover:translate-x-1 transition-all">

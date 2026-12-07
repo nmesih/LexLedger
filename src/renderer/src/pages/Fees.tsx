@@ -15,6 +15,7 @@ import {
 import Header from '../components/layout/Header'
 import StatCard from '../components/ui/StatCard'
 import { Fee } from '../types'
+import { formatTrDate } from '../utils/date'
 
 type PaymentFilterStatus = 'ALL' | 'PAID' | 'PARTIAL' | 'UNPAID'
 
@@ -237,24 +238,20 @@ export const Fees: React.FC = () => {
                         </td>
                         <td className="py-3.5 px-4 font-medium text-slate-800">{fee.description}</td>
                         <td className="py-3.5 px-4 text-right font-bold text-slate-900">
-                          {formatCurrency(fee.total_amount)}
+                          {isMasked ? '•••••• ₺' : formatCurrency(fee.total_amount)}
                         </td>
                         <td className="py-3.5 px-4 text-right font-semibold text-emerald-600">
-                          {formatCurrency(collected)}
+                          {isMasked ? '•••••• ₺' : formatCurrency(collected)}
                         </td>
                         <td
                           className={`py-3.5 px-4 text-right font-bold ${
                             isFullyPaid ? 'text-emerald-700' : 'text-rose-600'
                           }`}
                         >
-                          {formatCurrency(remaining)}
+                          {isMasked ? '•••••• ₺' : formatCurrency(remaining)}
                         </td>
                         <td className="py-3.5 px-4 text-xs text-slate-400 whitespace-nowrap">
-                          {new Date(fee.date).toLocaleDateString('tr-TR', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric'
-                          })}
+                          {formatTrDate(fee.date)}
                         </td>
                         <td className="py-3.5 px-4 text-center">
                           <span
