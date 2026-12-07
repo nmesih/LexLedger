@@ -21,8 +21,6 @@ import {
   ResponsiveContainer,
   Legend
 } from 'recharts'
-import jsPDF from 'jspdf'
-import autoTable from 'jspdf-autotable'
 import Header from '../components/layout/Header'
 import StatCard from '../components/ui/StatCard'
 import { YearlyReportData } from '../types'
@@ -116,6 +114,11 @@ export const Reports: React.FC = () => {
         })
         return `${formatted} TL`
       }
+
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable')
+      ])
 
       // Initialize jsPDF (A4 Portrait, mm units)
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
@@ -580,17 +583,17 @@ export const Reports: React.FC = () => {
                   <tr key={row.month} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3 px-6 font-semibold text-slate-800">{row.monthName}</td>
                     <td className="py-3 px-6 text-right font-medium text-emerald-600">
-                      {formatCurrency(row.collected)}
+                      {isMasked ? '•••••• ₺' : formatCurrency(row.collected)}
                     </td>
                     <td className="py-3 px-6 text-right font-medium text-rose-600">
-                      {formatCurrency(row.expenses)}
+                      {isMasked ? '•••••• ₺' : formatCurrency(row.expenses)}
                     </td>
                     <td
                       className={`py-3 px-6 text-right font-bold ${
                         row.netProfit >= 0 ? 'text-slate-900' : 'text-rose-600'
                       }`}
                     >
-                      {formatCurrency(row.netProfit)}
+                      {isMasked ? '•••••• ₺' : formatCurrency(row.netProfit)}
                     </td>
                   </tr>
                 ))}
@@ -599,17 +602,17 @@ export const Reports: React.FC = () => {
                 <tr>
                   <td className="py-4 px-6 uppercase tracking-wider text-xs">Genel Yıllık Toplam</td>
                   <td className="py-4 px-6 text-right text-emerald-700">
-                    {formatCurrency(totalCollected)}
+                    {isMasked ? '•••••• ₺' : formatCurrency(totalCollected)}
                   </td>
                   <td className="py-4 px-6 text-right text-rose-700">
-                    {formatCurrency(totalExpenses)}
+                    {isMasked ? '•••••• ₺' : formatCurrency(totalExpenses)}
                   </td>
                   <td
                     className={`py-4 px-6 text-right ${
                       totalNetProfit >= 0 ? 'text-slate-950' : 'text-rose-700'
                     }`}
                   >
-                    {formatCurrency(totalNetProfit)}
+                    {isMasked ? '•••••• ₺' : formatCurrency(totalNetProfit)}
                   </td>
                 </tr>
               </tfoot>

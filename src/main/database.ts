@@ -111,6 +111,7 @@ export type CreateInstallmentInput = {
 export interface FeePayment {
   id: number
   fee_id: number
+  installment_id?: number | null
   amount: number
   payment_date: string
   payment_method: PaymentMethod
@@ -120,6 +121,7 @@ export interface FeePayment {
 
 export type CreateFeePaymentInput = {
   fee_id: number
+  installment_id?: number | null
   amount: number
   payment_date: string
   payment_method?: PaymentMethod
@@ -149,7 +151,7 @@ export type CreateClientExpenseInput = {
   description: string
   amount: number
   paid_by?: ExpensePaidBy
-  reimbursed?: number
+  reimbursed?: number | boolean
   reimbursed_amount?: number
   date: string
 }
@@ -351,6 +353,7 @@ export class Database {
       CREATE TABLE IF NOT EXISTS fee_payments (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         fee_id INTEGER NOT NULL REFERENCES fees(id) ON DELETE CASCADE,
+        installment_id INTEGER REFERENCES fee_installments(id) ON DELETE SET NULL,
         amount REAL NOT NULL,
         payment_date TEXT NOT NULL,
         payment_method TEXT NOT NULL DEFAULT 'HAVALE',
@@ -436,6 +439,14 @@ export class Database {
       CREATE INDEX IF NOT EXISTS idx_office_expenses_year_month ON office_expenses(year, month);
       CREATE INDEX IF NOT EXISTS idx_calendar_events_start_date ON calendar_events(start_date);
     `)
+
+    // Safe migration: add installment_id to fee_payments for existing databases
+    const fpColumns = this.db.prepare(`PRAGMA table_info(fee_payments)`).all() as Array<{ name: string }>
+    if (!fpColumns.some((col) => col.name === 'installment_id')) {
+      this.db.exec(
+        `ALTER TABLE fee_payments ADD COLUMN installment_id INTEGER REFERENCES fee_installments(id) ON DELETE SET NULL;`
+      )
+    }
 
     // Clean up any historical duplicate entries on startup
     this.deduplicateCalendarEvents()
@@ -567,8 +578,7 @@ export class Database {
       'file_no',
       'status',
       'description',
-      'opened_at',
-      'closed_at'
+      'opened_at'
     ])
     const keys = Object.keys(data).filter(
       (k) => ALLOWED_COLUMNS.has(k) && (data as Record<string, unknown>)[k] !== undefined
@@ -692,10 +702,11 @@ export class Database {
 
   public createFeePayment(data: CreateFeePaymentInput): FeePayment {
     const info = this.db.prepare(`
-      INSERT INTO fee_payments (fee_id, amount, payment_date, payment_method, notes)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO fee_payments (fee_id, installment_id, amount, payment_date, payment_method, notes)
+      VALUES (?, ?, ?, ?, ?, ?)
     `).run(
       data.fee_id,
+      data.installment_id ?? null,
       data.amount,
       data.payment_date,
       data.payment_method || 'HAVALE',
@@ -707,10 +718,22 @@ export class Database {
   }
 
   public deleteFeePayment(id: number): void {
-    const row = this.db.prepare(`SELECT fee_id FROM fee_payments WHERE id = ?`).get(id) as { fee_id: number } | undefined
+    const row = this.db
+      .prepare(`SELECT fee_id, installment_id FROM fee_payments WHERE id = ?`)
+      .get(id) as { fee_id: number; installment_id: number | null } | undefined
     if (row) {
-      this.db.prepare(`DELETE FROM fee_payments WHERE id = ?`).run(id)
-      this.syncFeeCollectedAmount(row.fee_id)
+      const transaction = this.db.transaction(() => {
+        this.db.prepare(`DELETE FROM fee_payments WHERE id = ?`).run(id)
+        if (row.installment_id) {
+          this.db.prepare(`
+            UPDATE fee_installments
+            SET status = 'BEKLIYOR', paid_amount = 0, payment_date = NULL
+            WHERE id = ?
+          `).run(row.installment_id)
+        }
+        this.syncFeeCollectedAmount(row.fee_id)
+      })
+      transaction()
     }
   }
 
@@ -765,16 +788,17 @@ export class Database {
     feeData: CreateFeeInput,
     installments: Array<{ installment_no: number; amount: number; due_date: string; notes?: string }>
   ): { fee: Fee; installments: FeeInstallment[] } {
-    const createdFee = this.createFee(feeData)
+    let createdFee!: Fee
     const createdInstallments: FeeInstallment[] = []
 
-    if (Array.isArray(installments) && installments.length > 0) {
-      const insertStmt = this.db.prepare(`
-        INSERT INTO fee_installments (fee_id, installment_no, amount, due_date, status, paid_amount, notes)
-        VALUES (?, ?, ?, ?, 'BEKLIYOR', 0, ?)
-      `)
+    const transaction = this.db.transaction(() => {
+      createdFee = this.createFee(feeData)
 
-      const transaction = this.db.transaction(() => {
+      if (Array.isArray(installments) && installments.length > 0) {
+        const insertStmt = this.db.prepare(`
+          INSERT INTO fee_installments (fee_id, installment_no, amount, due_date, status, paid_amount, notes)
+          VALUES (?, ?, ?, ?, 'BEKLIYOR', 0, ?)
+        `)
         for (const item of installments) {
           const info = insertStmt.run(
             createdFee.id,
@@ -783,12 +807,14 @@ export class Database {
             item.due_date,
             item.notes || null
           )
-          const row = this.db.prepare(`SELECT * FROM fee_installments WHERE id = ?`).get(Number(info.lastInsertRowid)) as FeeInstallment
+          const row = this.db
+            .prepare(`SELECT * FROM fee_installments WHERE id = ?`)
+            .get(Number(info.lastInsertRowid)) as FeeInstallment
           createdInstallments.push(row)
         }
-      })
-      transaction()
-    }
+      }
+    })
+    transaction()
 
     return { fee: createdFee, installments: createdInstallments }
   }
@@ -874,12 +900,13 @@ export class Database {
         WHERE id = ?
       `).run(payAmount, paymentDate, paymentData.notes || null, installmentId)
 
-      // 2. Insert into fee_payments
+      // 2. Insert into fee_payments linked to this installment
       const info = this.db.prepare(`
-        INSERT INTO fee_payments (fee_id, amount, payment_date, payment_method, notes)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO fee_payments (fee_id, installment_id, amount, payment_date, payment_method, notes)
+        VALUES (?, ?, ?, ?, ?, ?)
       `).run(
         inst.fee_id,
+        installmentId,
         payAmount,
         paymentDate,
         paymentMethod,
@@ -995,19 +1022,12 @@ export class Database {
     return this.db.prepare(`SELECT * FROM office_expenses ORDER BY date DESC, id DESC`).all() as OfficeExpense[]
   }
 
-  public getOfficeExpensesByMonth(param1: number, param2: number): OfficeExpense[] {
-    let year = Number(param1)
-    let month = Number(param2)
-    if (param1 <= 12 && param2 > 100) {
-      month = Number(param1)
-      year = Number(param2)
-    }
-
+  public getOfficeExpensesByMonth(year: number, month: number): OfficeExpense[] {
     return this.db.prepare(`
       SELECT * FROM office_expenses
       WHERE year = ? AND month = ?
       ORDER BY date DESC, id DESC
-    `).all(year, month) as OfficeExpense[]
+    `).all(Number(year), Number(month)) as OfficeExpense[]
   }
 
   public getOfficeExpenseById(id: number): OfficeExpense | null {
@@ -1082,15 +1102,10 @@ export class Database {
 
   // ─── DASHBOARD ───
 
-  public getMonthlyStats(param1: number, param2: number): MonthlyStats {
-    let year = Number(param1)
-    let month = Number(param2)
-    if (param1 <= 12 && param2 > 100) {
-      month = Number(param1)
-      year = Number(param2)
-    }
-
-    const monthStr = `${year}-${String(month).padStart(2, '0')}`
+  public getMonthlyStats(year: number, month: number): MonthlyStats {
+    const safeYear = Number(year)
+    const safeMonth = Number(month)
+    const monthStr = `${safeYear}-${String(safeMonth).padStart(2, '0')}`
 
     const collectedRow = this.db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as total
@@ -1102,7 +1117,7 @@ export class Database {
       SELECT COALESCE(SUM(amount), 0) as total
       FROM office_expenses
       WHERE (year = ? AND month = ?) OR date LIKE ?
-    `).get(year, month, `${monthStr}%`) as { total: number }
+    `).get(safeYear, safeMonth, `${monthStr}%`) as { total: number }
 
     const clientExpRow = this.db.prepare(`
       SELECT COALESCE(SUM(amount - reimbursed_amount), 0) as total
@@ -1681,21 +1696,20 @@ export class Database {
 
           // Check if already exists by:
           // 1. Same ics_uid
-          // OR 2. Same date + same file_no (e.g. 2026/549)
-          // OR 3. Same date + same start_time + same court
+          // OR 2. Same date + same file_no + same title (prevents collapsing distinct deadlines on same day)
+          // OR 3. Same date + same start_time + same court + same event_type
           // OR 4. Same date + same start_time + same title
           const existing = this.db.prepare(`
             SELECT id, is_ics_import FROM calendar_events
-            WHERE (ics_uid IS NOT NULL AND ics_uid = ?)
+            WHERE (ics_uid IS NOT NULL AND ics_uid != '' AND ics_uid = ?)
                OR (
                     file_no IS NOT NULL AND file_no != '' AND ? IS NOT NULL AND ? != ''
-                    AND start_date = ? AND file_no = ?
-                    AND (court IS NULL OR ? IS NULL OR court = ?)
+                    AND start_date = ? AND file_no = ? AND title = ?
                   )
                OR (
                     start_time IS NOT NULL AND start_time != '' AND ? IS NOT NULL AND ? != ''
                     AND court IS NOT NULL AND court != '' AND ? IS NOT NULL AND ? != ''
-                    AND start_date = ? AND start_time = ? AND court = ?
+                    AND start_date = ? AND start_time = ? AND court = ? AND event_type = ?
                   )
                OR (
                     start_time IS NOT NULL AND start_time != '' AND ? IS NOT NULL AND ? != ''
@@ -1705,8 +1719,8 @@ export class Database {
             LIMIT 1
           `).get(
             uid,
-            fileNo, fileNo, startParsed.date, fileNo, court, court,
-            startParsed.time, startParsed.time, court, court, startParsed.date, startParsed.time, court,
+            fileNo, fileNo, startParsed.date, fileNo, summary,
+            startParsed.time, startParsed.time, court, court, startParsed.date, startParsed.time, court, eventType,
             startParsed.time, startParsed.time, startParsed.date, startParsed.time, summary
           ) as { id: number; is_ics_import: number } | undefined
 
@@ -1768,10 +1782,10 @@ export class Database {
         JOIN calendar_events e2 ON e1.id < e2.id
           AND e1.start_date = e2.start_date
           AND (
-            (e1.file_no IS NOT NULL AND e1.file_no != '' AND e1.file_no = e2.file_no)
-            OR (e1.start_time IS NOT NULL AND e1.start_time = e2.start_time AND e1.court IS NOT NULL AND e1.court = e2.court)
-            OR (e1.start_time IS NOT NULL AND e1.start_time = e2.start_time AND e1.title = e2.title)
-            OR (e1.ics_uid IS NOT NULL AND e1.ics_uid = e2.ics_uid)
+            (e1.ics_uid IS NOT NULL AND e1.ics_uid != '' AND e1.ics_uid = e2.ics_uid)
+            OR (e1.file_no IS NOT NULL AND e1.file_no != '' AND e1.file_no = e2.file_no AND e1.title = e2.title)
+            OR (e1.start_time IS NOT NULL AND e1.start_time != '' AND e1.start_time = e2.start_time AND e1.court IS NOT NULL AND e1.court != '' AND e1.court = e2.court AND e1.event_type = e2.event_type)
+            OR (e1.start_time IS NOT NULL AND e1.start_time != '' AND e1.start_time = e2.start_time AND e1.title = e2.title)
           )
       `).all() as Array<{ keep_id: number; delete_id: number; e2_uid: string | null }>
 

@@ -15,11 +15,11 @@ export interface Case {
   client_name?: string // joined
   type: 'DAVA' | 'İCRA' | 'DANIŞMA' | 'DİĞER'
   title: string
-  court?: string
-  file_no?: string
+  court?: string | null
+  file_no?: string | null
   status: 'DEVAM_EDIYOR' | 'SONUCLANDI' | 'ASKIYA_ALINDI'
-  description?: string
-  opened_at: string
+  description?: string | null
+  opened_at?: string | null
   created_at: string
 }
 
@@ -27,24 +27,25 @@ export interface Fee {
   id: number
   client_id: number
   client_name?: string
-  case_id?: number
-  case_title?: string
+  case_id?: number | null
+  case_title?: string | null
   description: string
   total_amount: number
   collected_amount: number
   remaining_amount?: number // computed
   date: string
-  notes?: string
+  notes?: string | null
   created_at: string
 }
 
 export interface FeePayment {
   id: number
   fee_id: number
+  installment_id?: number | null
   amount: number
   payment_date: string
   payment_method: 'NAKİT' | 'HAVALE' | 'KREDİ_KARTI' | 'ÇEK'
-  notes?: string
+  notes?: string | null
   created_at: string
 }
 
@@ -65,15 +66,31 @@ export interface FeeInstallment {
 export interface ClientExpense {
   id: number
   client_id: number
-  case_id?: number
-  case_title?: string
+  case_id?: number | null
+  case_title?: string | null
   description: string
   amount: number
   paid_by: 'OFİS' | 'MÜVEKKİL'
-  reimbursed: boolean
+  reimbursed: number | boolean
   reimbursed_amount: number
   date: string
   created_at: string
+}
+
+export interface TotalReceivables {
+  totalFees: number
+  totalCollected: number
+  totalReceivable: number
+}
+
+export interface BackupResult {
+  success: boolean
+  path?: string
+  filename?: string
+  timestamp?: string
+  googleDriveCopied?: boolean
+  isEncrypted?: boolean
+  error?: string
 }
 
 export interface OfficeExpense {
@@ -157,6 +174,7 @@ export interface AuthSettings {
   pinEnabled: boolean
   autoLockMinutes: number
   encryptBackups: boolean
+  hasBackupPassphrase?: boolean
 }
 
 export interface VerifyPinResult {
@@ -220,12 +238,12 @@ export interface WindowApi {
     getByClientId: (clientId: number) => Promise<FeeInstallment[]>
     createWithFee: (
       feeData: Omit<Fee, 'id' | 'created_at' | 'collected_amount' | 'remaining_amount' | 'client_name' | 'case_title'>,
-      installments: Array<{ installment_no: number; amount: number; due_date: string; notes?: string }>
+      installments: Array<{ installment_no: number; amount: number; due_date: string; notes?: string | null }>
     ) => Promise<{ fee: Fee; installments: FeeInstallment[] }>
     updateWithFee: (
       feeId: number,
       feeData: Partial<Fee>,
-      installments?: Array<{ installment_no: number; amount: number; due_date: string; notes?: string }>
+      installments?: Array<{ installment_no: number; amount: number; due_date: string; notes?: string | null }>
     ) => Promise<{ fee: Fee; installments: FeeInstallment[] }>
     pay: (
       installmentId: number,
@@ -241,15 +259,15 @@ export interface WindowApi {
   }
   officeExpenses: {
     getAll: () => Promise<OfficeExpense[]>
-    getByMonth: (month: number, year: number) => Promise<OfficeExpense[]>
+    getByMonth: (year: number, month: number) => Promise<OfficeExpense[]>
     create: (data: Omit<OfficeExpense, 'id' | 'created_at'>) => Promise<OfficeExpense>
     update: (id: number, data: Partial<OfficeExpense>) => Promise<OfficeExpense>
     delete: (id: number) => Promise<void | boolean>
   }
   dashboard: {
-    getMonthlyStats: (month: number, year: number) => Promise<MonthlyStats>
+    getMonthlyStats: (year: number, month: number) => Promise<MonthlyStats>
     getLast6MonthsStats: () => Promise<MonthlyChartData[]>
-    getTotalReceivables: () => Promise<number>
+    getTotalReceivables: () => Promise<TotalReceivables>
     getRecentActivity: () => Promise<RecentActivityItem[]>
   }
   reports: {
@@ -266,15 +284,25 @@ export interface WindowApi {
     lock: () => Promise<boolean>
     getSettings: () => Promise<AuthSettings>
     updateSettings: (settings: Partial<AuthSettings>) => Promise<{ success: boolean }>
+    setBackupPassphrase: (passphrase: string) => Promise<{ success: boolean; error?: string }>
+  }
+  app: {
+    getVersion: () => Promise<string>
   }
   settings: {
     get: (key?: string) => Promise<any>
     set: (key: string, value: any) => Promise<void>
   }
   backup: {
-    perform: (targetPath?: string) => Promise<{ success: boolean; filePath?: string; error?: string }>
+    perform: (customDir?: string) => Promise<BackupResult>
     selectDirectory: () => Promise<string | null>
     getList: () => Promise<BackupItem[]>
+    getDir: () => Promise<string>
+    selectFileForRestore: () => Promise<string | null>
+    restore: (
+      sourcePath: string,
+      passphrase?: string
+    ) => Promise<{ success: boolean; error?: string; requiresRelaunch?: boolean }>
   }
   notes: {
     getByClientId: (clientId: number) => Promise<{ content: string; updated_at?: string } | string | null>

@@ -75,21 +75,16 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock, officeName }) 
   )
 
   const handleKeyPress = useCallback(
-    (digit: string) => {
+    (char: string) => {
       if (lockoutSeconds > 0 || isVerifying) return
       setError(null)
 
       setPin((prev) => {
-        if (prev.length >= 8) return prev
-        const next = prev + digit
-        // If reached 6 digits, auto submit
-        if (next.length === 6) {
-          setTimeout(() => submitPin(next), 50)
-        }
-        return next
+        if (prev.length >= 12) return prev
+        return prev + char
       })
     },
-    [lockoutSeconds, isVerifying, submitPin]
+    [lockoutSeconds, isVerifying]
   )
 
   const handleDelete = useCallback(() => {
@@ -104,21 +99,21 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock, officeName }) 
     setPin('')
   }, [lockoutSeconds, isVerifying])
 
-  // Physical keyboard listener
+  // Physical keyboard listener (supports 4-12 chars, alphanumeric & symbols)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (lockoutSeconds > 0) return
 
-      if (e.key >= '0' && e.key <= '9') {
-        handleKeyPress(e.key)
-      } else if (e.key === 'Backspace') {
+      if (e.key === 'Backspace') {
         handleDelete()
-      } else if (e.key === 'Escape' || e.key.toLowerCase() === 'c') {
+      } else if (e.key === 'Escape') {
         handleClear()
       } else if (e.key === 'Enter') {
         if (pin.length >= 4) {
           submitPin(pin)
         }
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        handleKeyPress(e.key)
       }
     }
 
@@ -126,7 +121,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock, officeName }) 
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [lockoutSeconds, handleKeyPress, handleDelete, handleClear, submitPin, pin])
 
-  // Dynamic pin dots (supports 4 to 8 digits, default 6 placeholders)
+  // Dynamic pin dots (supports 4 to 12 chars, default 6 placeholders)
   const totalDots = Math.max(6, pin.length)
 
   return (
@@ -220,7 +215,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock, officeName }) 
             type="button"
             disabled={lockoutSeconds > 0 || isVerifying || pin.length === 0}
             onClick={handleClear}
-            className="h-14 rounded-xl bg-slate-850 hover:bg-slate-800 text-slate-400 hover:text-slate-200 text-sm font-semibold border border-slate-700/50 transition-all duration-150 flex items-center justify-center cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
+            className="h-14 rounded-xl bg-slate-800/50 hover:bg-slate-800 text-slate-400 hover:text-slate-200 text-sm font-semibold border border-slate-700/50 transition-all duration-150 flex items-center justify-center cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
           >
             Temizle
           </button>
@@ -240,7 +235,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock, officeName }) 
             type="button"
             disabled={lockoutSeconds > 0 || isVerifying || pin.length === 0}
             onClick={handleDelete}
-            className="h-14 rounded-xl bg-slate-850 hover:bg-slate-800 text-slate-400 hover:text-slate-200 text-sm font-semibold border border-slate-700/50 transition-all duration-150 flex items-center justify-center cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
+            className="h-14 rounded-xl bg-slate-800/50 hover:bg-slate-800 text-slate-400 hover:text-slate-200 text-sm font-semibold border border-slate-700/50 transition-all duration-150 flex items-center justify-center cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
             title="Sil"
           >
             <Delete className="w-5 h-5 text-slate-400" />

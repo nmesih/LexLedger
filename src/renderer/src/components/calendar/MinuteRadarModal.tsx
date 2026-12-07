@@ -18,7 +18,8 @@ import {
   ArrowRight
 } from 'lucide-react'
 import Modal from '../ui/Modal'
-import { Client, Case } from '../../types'
+import { Client, Case, CalendarEventType } from '../../types'
+import { getTodayYmd } from '../../utils/date'
 import {
   parseCourtMinute,
   ExtractedActionItem,
@@ -32,7 +33,7 @@ interface MinuteRadarModalProps {
   cases: Case[]
   onAddEvents: (events: Array<{
     title: string
-    event_type: 'DURUSMA' | 'SURELI_IS'
+    event_type: CalendarEventType
     start_date: string
     start_time: string
     court: string
@@ -102,7 +103,7 @@ export const MinuteRadarModal: React.FC<MinuteRadarModalProps> = ({
     if (foundCase) {
       setSelectedClientId(String(foundCase.client_id))
       if (!court && foundCase.court) setCourt(foundCase.court)
-      if (!fileNo && foundCase.case_number) setFileNo(foundCase.case_number)
+      if (!fileNo && foundCase.file_no) setFileNo(foundCase.file_no)
     }
   }
 
@@ -145,7 +146,7 @@ export const MinuteRadarModal: React.FC<MinuteRadarModalProps> = ({
       if (parsed.courtInfo.file_no) {
         const cleanFile = parsed.courtInfo.file_no.toLowerCase().replace(/\s+/g, '')
         const matchedCase = cases.find((c) =>
-          c.case_number.toLowerCase().replace(/\s+/g, '').includes(cleanFile)
+          (c.file_no || '').toLowerCase().replace(/\s+/g, '').includes(cleanFile)
         )
         if (matchedCase) {
           setSelectedCaseId(String(matchedCase.id))
@@ -178,7 +179,7 @@ export const MinuteRadarModal: React.FC<MinuteRadarModalProps> = ({
 
   // Add a manual item
   const handleAddCustomItem = (): void => {
-    const today = new Date().toISOString().split('T')[0]
+    const today = getTodayYmd()
     const newItem: ExtractedActionItem = {
       id: `custom-${Date.now()}`,
       selected: true,
@@ -245,7 +246,7 @@ export const MinuteRadarModal: React.FC<MinuteRadarModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       title="🧠 Zabıt & Süre Radarı"
-      maxWidth="max-w-4xl"
+      size="xl"
     >
       <div className="space-y-4">
         {/* Privacy & Security Guarantee Banner */}
@@ -379,7 +380,7 @@ export const MinuteRadarModal: React.FC<MinuteRadarModalProps> = ({
                   <option value="">Seçim Yapılmadı (Bağımsız)</option>
                   {cases.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.case_number} - {c.court}
+                      {c.file_no || c.title} - {c.court || 'Mahkeme Belirtilmemiş'}
                     </option>
                   ))}
                 </select>

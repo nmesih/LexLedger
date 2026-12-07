@@ -22,6 +22,7 @@ import Header from '../components/layout/Header'
 import Modal from '../components/ui/Modal'
 import Badge from '../components/ui/Badge'
 import { OfficeExpense } from '../types'
+import { formatTrDate, getTodayYmd, parseYmdLocal } from '../utils/date'
 
 const MONTH_NAMES = [
   'Ocak',
@@ -75,7 +76,7 @@ export const OfficeExpenses: React.FC = () => {
     category: 'KİRA' as OfficeExpense['category'],
     description: '',
     amount: '',
-    date: new Date().toISOString().split('T')[0]
+    date: getTodayYmd()
   })
   const [submitting, setSubmitting] = useState<boolean>(false)
   const [formError, setFormError] = useState<string | null>(null)
@@ -84,7 +85,7 @@ export const OfficeExpenses: React.FC = () => {
     try {
       setLoading(true)
       setError(null)
-      const data = await window.api.officeExpenses.getByMonth(selectedMonth, selectedYear)
+      const data = await window.api.officeExpenses.getByMonth(selectedYear, selectedMonth)
       setExpenses(data || [])
     } catch (err: any) {
       console.error('Office expenses error:', err)
@@ -108,7 +109,7 @@ export const OfficeExpenses: React.FC = () => {
       category: 'KİRA',
       description: '',
       amount: '',
-      date: new Date().toISOString().split('T')[0]
+      date: getTodayYmd()
     })
     setFormError(null)
     setIsModalOpen(true)
@@ -138,7 +139,7 @@ export const OfficeExpenses: React.FC = () => {
       setSubmitting(true)
       setFormError(null)
 
-      const expDate = new Date(formData.date)
+      const expDate = parseYmdLocal(formData.date)
       const month = expDate.getMonth() + 1
       const year = expDate.getFullYear()
 
@@ -425,11 +426,7 @@ export const OfficeExpenses: React.FC = () => {
                   {filteredExpenses.map((exp) => (
                     <tr key={exp.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap">
-                        {new Date(exp.date).toLocaleDateString('tr-TR', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric'
-                        })}
+                        {formatTrDate(exp.date)}
                       </td>
                       <td className="py-3.5 px-4">
                         <Badge type={exp.category} label={CATEGORY_LABELS[exp.category]} />

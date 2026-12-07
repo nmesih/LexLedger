@@ -1,4 +1,7 @@
 import { CalendarEventType } from '../types'
+import { addMonthsSafe, pad2, toLocalYmd } from './date'
+
+export { pad2, toLocalYmd as toYmd }
 
 export interface ParsedCourtInfo {
   court?: string
@@ -27,12 +30,7 @@ export interface MinuteParseResult {
   items: ExtractedActionItem[]
 }
 
-// Helpers for Date Formatting
-export const pad2 = (n: number): string => String(n).padStart(2, '0')
-
-export const toYmd = (d: Date): string => {
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
-}
+// Helpers for Date Formatting removed (imported from ./date)
 
 /**
  * Türkçe büyük/küçük harf duyarlılığını (İ/i, I/ı vb.) hatasız normalize eder.
@@ -52,6 +50,10 @@ export const parseTrDateToYmd = (dateStr: string): string | null => {
   const month = parseInt(m[2], 10)
   const year = parseInt(m[3], 10)
   if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  const check = new Date(year, month - 1, day)
+  if (check.getFullYear() !== year || check.getMonth() !== month - 1 || check.getDate() !== day) {
+    return null
+  }
   return `${year}-${pad2(month)}-${pad2(day)}`
 }
 
@@ -257,12 +259,18 @@ export const parseCourtMinute = (
     // Örn 1: "2 haftalık kesin süre verilmesine"
     // Örn 2: "tebliğden itibaren 2 HAFTA içinde ... İTİRAZ edilebileceğinin bildirilmesine"
     // Örn 3: "7 gün içerisinde istinaf yoluna başvurulabileceğine"
+    const trNumPattern =
+      '\\d+|on\\s*bir|onbir|on\\s*iki|oniki|on\\s*beş|onbeş|yirmi|otuz|kırk|elli|altmış|bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on'
     const durationMatch =
       normClause.match(
-        /(\d+|bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on|on\s*beş|onbeş|yirmi|otuz)\s*(günlük|gün|haftalık|hafta|aylık|ay)\s*(?:(kesin\s*)?süre|(?:içinde|içerisinde|zarfında|müddetle))/
+        new RegExp(
+          `(${trNumPattern})\\s*(günlük|gün|haftalık|hafta|aylık|ay)\\s*(?:(kesin\\s*)?süre|(?:içinde|içerisinde|zarfında|müddetle))`
+        )
       ) ||
       normClause.match(
-        /(?:tebliğ(?:den)?|öğrenme(?:den)?|karar(?:dan)?)\s*(?:itibaren\s*)?(\d+|bir|iki|üç|dört|beş|yedi|on|on\s*beş|yirmi|otuz)\s*(gün|hafta|ay)\s*(?:içinde|içerisinde)?/
+        new RegExp(
+          `(?:tebliğ(?:den)?|öğrenme(?:den)?|karar(?:dan)?)\\s*(?:itibaren\\s*)?(${trNumPattern})\\s*(gün|hafta|ay)\\s*(?:içinde|içerisinde)?`
+        )
       )
 
     // C) PARASAL DEPO / BİLİRKİŞİ / AVANS TESPİTİ
@@ -281,14 +289,14 @@ export const parseCourtMinute = (
       const unit = durationMatch[2].toLowerCase()
 
       if (numVal && numVal > 0) {
-        const target = new Date(baseDate)
+        let target = new Date(baseDate)
 
         if (unit.startsWith('hafta')) {
           target.setDate(target.getDate() + numVal * 7)
         } else if (unit.startsWith('gün')) {
           target.setDate(target.getDate() + numVal)
         } else if (unit.startsWith('ay')) {
-          target.setMonth(target.getMonth() + numVal)
+          target = addMonthsSafe(target, numVal)
         }
 
         // HMK Hafta sonu denetimi (Pazartesiye öteleme)
@@ -328,9 +336,12 @@ export const parseCourtMinute = (
         } else if (normClause.includes('cevap')) {
           itemTitle = 'Cevap Dilekçesi Sunma Süresi'
         } else {
-          itemTitle = `${isDefinite ? 'Kesin Süre' : 'Süreli İş'}: ${numVal} ${
-            unit.startsWith('hafta') ? 'Haftalık' : 'Günlük'
-          } Süre`
+          const unitLabel = unit.startsWith('hafta')
+            ? 'Haftalık'
+            : unit.startsWith('ay')
+            ? 'Aylık'
+            : 'Günlük'
+          itemTitle = `${isDefinite ? 'Kesin Süre' : 'Süreli İş'}: ${numVal} ${unitLabel} Süre`
         }
 
         if (extractedAmount && !itemTitle.includes('Deposu')) {
@@ -342,7 +353,7 @@ export const parseCourtMinute = (
           selected: true,
           title: itemTitle,
           event_type: 'SURELI_IS',
-          target_date: toYmd(finalDate),
+          target_date: toLocalYmd(finalDate),
           target_time: '17:00', // Mesai bitimi
           court: courtInfo.court,
           file_no: courtInfo.file_no,
@@ -357,14 +368,17 @@ export const parseCourtMinute = (
       // Süre net belirtilmemiş ama para depo etme kararı var (varsayılan 2 hafta)
       const target = new Date(baseDate)
       target.setDate(target.getDate() + 14)
-      const finalDate = adjustForHmkWeekend(target)
+      let finalDate = adjustForHmkWeekend(target)
+      if (options.applyAdliTatil) {
+        finalDate = adjustForAdliTatil(finalDate)
+      }
 
       items.push({
         id: `item-${itemIdCounter++}`,
         selected: true,
         title: `Mali Yükümlülük: Avans / Ücret Deposu (${extractedAmount.toLocaleString('tr-TR')} ₺)`,
         event_type: 'SURELI_IS',
-        target_date: toYmd(finalDate),
+        target_date: toLocalYmd(finalDate),
         target_time: '17:00',
         court: courtInfo.court,
         file_no: courtInfo.file_no,

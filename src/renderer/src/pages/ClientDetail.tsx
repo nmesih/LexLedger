@@ -21,14 +21,13 @@ import {
   CheckCircle2,
   Clock,
   DollarSign,
-  X,
   History,
   CalendarClock,
   Split
 } from 'lucide-react'
-import Header from '../components/layout/Header'
 import Modal from '../components/ui/Modal'
 import Badge from '../components/ui/Badge'
+import { addMonthsSafe, getTodayYmd, isYmdBeforeToday, parseYmdLocal, toLocalYmd } from '../utils/date'
 import {
   Client,
   Case,
@@ -87,7 +86,7 @@ export const ClientDetail: React.FC = () => {
     file_no: '',
     status: 'DEVAM_EDIYOR' as Case['status'],
     description: '',
-    opened_at: new Date().toISOString().split('T')[0]
+    opened_at: getTodayYmd()
   })
 
   // Fee Modal State
@@ -97,7 +96,7 @@ export const ClientDetail: React.FC = () => {
     description: '',
     total_amount: '',
     case_id: '',
-    date: new Date().toISOString().split('T')[0],
+    date: getTodayYmd(),
     notes: '',
     is_installment: false,
     installment_count: 3,
@@ -115,7 +114,7 @@ export const ClientDetail: React.FC = () => {
   const [selectedInstallmentForPayment, setSelectedInstallmentForPayment] = useState<FeeInstallment | null>(null)
   const [paymentFormData, setPaymentFormData] = useState({
     amount: '',
-    payment_date: new Date().toISOString().split('T')[0],
+    payment_date: getTodayYmd(),
     payment_method: 'HAVALE' as FeePayment['payment_method'],
     notes: ''
   })
@@ -134,7 +133,7 @@ export const ClientDetail: React.FC = () => {
     amount: '',
     paid_by: 'OFİS' as ClientExpense['paid_by'],
     case_id: '',
-    date: new Date().toISOString().split('T')[0],
+    date: getTodayYmd(),
     reimbursed: false,
     reimbursed_amount: '0'
   })
@@ -258,7 +257,7 @@ export const ClientDetail: React.FC = () => {
       file_no: '',
       status: 'DEVAM_EDIYOR',
       description: '',
-      opened_at: new Date().toISOString().split('T')[0]
+      opened_at: getTodayYmd()
     })
     setModalError(null)
     setIsCaseModalOpen(true)
@@ -343,7 +342,7 @@ export const ClientDetail: React.FC = () => {
       description: '',
       total_amount: '',
       case_id: cases.length > 0 ? String(cases[0].id) : '',
-      date: new Date().toISOString().split('T')[0],
+      date: getTodayYmd(),
       notes: '',
       is_installment: false,
       installment_count: 3,
@@ -370,7 +369,7 @@ export const ClientDetail: React.FC = () => {
       description: fee.description || '',
       total_amount: String(fee.total_amount ?? ''),
       case_id: fee.case_id ? String(fee.case_id) : '',
-      date: fee.date || new Date().toISOString().split('T')[0],
+      date: fee.date || getTodayYmd(),
       notes: fee.notes || '',
       is_installment: hasInstallments,
       installment_count: hasInstallments ? insts.length : 3,
@@ -398,13 +397,17 @@ export const ClientDetail: React.FC = () => {
     const baseAmount = Math.floor((total / safeCount) * 100) / 100
     const remainder = Math.round((total - baseAmount * safeCount) * 100) / 100
 
-    const newInstallments = []
-    const start = startDateStr ? new Date(startDateStr) : new Date()
+    const newInstallments: Array<{
+      installment_no: number
+      amount: string
+      due_date: string
+      notes: string
+    }> = []
+    const start = startDateStr ? parseYmdLocal(startDateStr) : new Date()
 
     for (let i = 0; i < safeCount; i++) {
-      const dueDate = new Date(start)
-      dueDate.setMonth(dueDate.getMonth() + i)
-      const datePart = dueDate.toISOString().split('T')[0]
+      const dueDate = addMonthsSafe(start, i)
+      const datePart = toLocalYmd(dueDate)
       const amountVal = i === safeCount - 1 ? (baseAmount + remainder).toFixed(2) : baseAmount.toFixed(2)
 
       newInstallments.push({
@@ -569,7 +572,7 @@ export const ClientDetail: React.FC = () => {
     const remaining = Math.max(0, fee.total_amount - (fee.collected_amount || 0))
     setPaymentFormData({
       amount: remaining > 0 ? String(remaining) : '',
-      payment_date: new Date().toISOString().split('T')[0],
+      payment_date: getTodayYmd(),
       payment_method: 'HAVALE',
       notes: ''
     })
@@ -582,7 +585,7 @@ export const ClientDetail: React.FC = () => {
     setSelectedInstallmentForPayment(inst)
     setPaymentFormData({
       amount: String(inst.amount),
-      payment_date: new Date().toISOString().split('T')[0],
+      payment_date: getTodayYmd(),
       payment_method: 'HAVALE',
       notes: `${inst.installment_no}. Taksit Tahsilatı`
     })
@@ -621,8 +624,19 @@ export const ClientDetail: React.FC = () => {
       }
 
       setIsPaymentModalOpen(false)
-      const updatedFees = await window.api.fees.getByClientId(clientId)
+      const [updatedFees, allClientInstallments] = await Promise.all([
+        window.api.fees.getByClientId(clientId),
+        window.api.feeInstallments.getByClientId(clientId).catch(() => [])
+      ])
       setFees(updatedFees || [])
+      if (Array.isArray(allClientInstallments)) {
+        const grouped: { [feeId: number]: FeeInstallment[] } = {}
+        for (const item of allClientInstallments) {
+          if (!grouped[item.fee_id]) grouped[item.fee_id] = []
+          grouped[item.fee_id].push(item)
+        }
+        setFeeInstallmentsList(grouped)
+      }
 
       if (expandedFeeId === selectedFeeForPayment.id) {
         const [payments, installments] = await Promise.all([
@@ -666,10 +680,14 @@ export const ClientDetail: React.FC = () => {
     if (!confirm('Bu tahsilat kaydını silmek istediğinize emin misiniz?')) return
     try {
       await window.api.feePayments.delete(paymentId)
-      const updatedFees = await window.api.fees.getByClientId(clientId)
+      const [updatedFees, updatedPayments, updatedInstallments] = await Promise.all([
+        window.api.fees.getByClientId(clientId),
+        window.api.feePayments.getByFeeId(feeId),
+        window.api.feeInstallments.getByFeeId(feeId)
+      ])
       setFees(updatedFees || [])
-      const updatedPayments = await window.api.feePayments.getByFeeId(feeId)
       setFeePaymentsList((prev) => ({ ...prev, [feeId]: updatedPayments || [] }))
+      setFeeInstallmentsList((prev) => ({ ...prev, [feeId]: updatedInstallments || [] }))
     } catch (err: any) {
       console.error('Delete payment error:', err)
       alert(err?.message || 'Ödeme kaydı silinemedi.')
@@ -684,7 +702,7 @@ export const ClientDetail: React.FC = () => {
       amount: '',
       paid_by: 'OFİS',
       case_id: cases.length > 0 ? String(cases[0].id) : '',
-      date: new Date().toISOString().split('T')[0],
+      date: getTodayYmd(),
       reimbursed: false,
       reimbursed_amount: '0'
     })
@@ -700,7 +718,7 @@ export const ClientDetail: React.FC = () => {
       paid_by: exp.paid_by,
       case_id: exp.case_id ? String(exp.case_id) : '',
       date: exp.date ? exp.date.split('T')[0] : '',
-      reimbursed: exp.reimbursed,
+      reimbursed: Boolean(exp.reimbursed),
       reimbursed_amount: String(exp.reimbursed_amount || 0)
     })
     setModalError(null)
@@ -1230,9 +1248,7 @@ export const ClientDetail: React.FC = () => {
                                 <tbody className="divide-y divide-slate-100">
                                   {installments.map((inst) => {
                                     const isInstPaid = inst.status === 'ODENDI'
-                                    const isOverdue =
-                                      !isInstPaid &&
-                                      new Date(inst.due_date).getTime() < new Date().setHours(0, 0, 0, 0)
+                                    const isOverdue = !isInstPaid && isYmdBeforeToday(inst.due_date)
 
                                     return (
                                       <tr key={inst.id} className="hover:bg-slate-50/80">
@@ -1852,8 +1868,12 @@ export const ClientDetail: React.FC = () => {
                       ...prev,
                       is_installment: checked
                     }))
-                    if (checked && prev.installments.length === 0 && prev.total_amount) {
-                      handleGenerateInstallments(prev.installment_count || 3, prev.total_amount, prev.date)
+                    if (checked && feeFormData.installments.length === 0 && feeFormData.total_amount) {
+                      handleGenerateInstallments(
+                        feeFormData.installment_count || 3,
+                        feeFormData.total_amount,
+                        feeFormData.date
+                      )
                     }
                   }}
                   className="w-4 h-4 text-[#C9A84C] rounded border-slate-300 focus:ring-[#C9A84C]"
@@ -1997,9 +2017,9 @@ export const ClientDetail: React.FC = () => {
                           setFeeFormData((prev) => {
                             const lastDueDate =
                               prev.installments.length > 0
-                                ? new Date(prev.installments[prev.installments.length - 1].due_date)
+                                ? parseYmdLocal(prev.installments[prev.installments.length - 1].due_date)
                                 : new Date()
-                            lastDueDate.setMonth(lastDueDate.getMonth() + 1)
+                            const nextDueDate = addMonthsSafe(lastDueDate, 1)
                             return {
                               ...prev,
                               installments: [
@@ -2007,7 +2027,7 @@ export const ClientDetail: React.FC = () => {
                                 {
                                   installment_no: prev.installments.length + 1,
                                   amount: '0',
-                                  due_date: lastDueDate.toISOString().split('T')[0],
+                                  due_date: toLocalYmd(nextDueDate),
                                   notes: `${prev.installments.length + 1}. Taksit`
                                 }
                               ]
