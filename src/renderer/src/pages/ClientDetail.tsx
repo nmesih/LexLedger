@@ -583,8 +583,9 @@ export const ClientDetail: React.FC = () => {
   const handleOpenPayInstallment = (fee: Fee, inst: FeeInstallment): void => {
     setSelectedFeeForPayment(fee)
     setSelectedInstallmentForPayment(inst)
+    const remaining = Math.round((inst.amount - (inst.paid_amount || 0)) * 100) / 100
     setPaymentFormData({
-      amount: String(inst.amount),
+      amount: String(remaining > 0 ? remaining : inst.amount),
       payment_date: getTodayYmd(),
       payment_method: 'HAVALE',
       notes: `${inst.installment_no}. Taksit Tahsilatı`
@@ -1274,12 +1275,16 @@ export const ClientDetail: React.FC = () => {
                                           ) : isOverdue ? (
                                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
                                               <AlertCircle className="w-3 h-3 text-rose-600" />
-                                              Vadesi Geçti
+                                              {inst.paid_amount > 0
+                                                ? `Vadesi Geçti · ${formatCurrency(inst.paid_amount)} ödendi`
+                                                : 'Vadesi Geçti'}
                                             </span>
                                           ) : (
                                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
                                               <Clock className="w-3 h-3 text-amber-600" />
-                                              Ödeme Bekleniyor
+                                              {inst.paid_amount > 0
+                                                ? `Kısmi: ${formatCurrency(inst.paid_amount)} ödendi`
+                                                : 'Ödeme Bekleniyor'}
                                             </span>
                                           )}
                                         </td>

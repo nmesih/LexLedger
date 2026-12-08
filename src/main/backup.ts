@@ -3,6 +3,10 @@ import os from 'os'
 import fs from 'fs'
 import { Database } from './database'
 import type { AuthManager } from './auth'
+import { parseBackupTimestamp, selectBackupsToDelete } from './retention'
+
+const PRE_RESTORE_PREFIX = 'lexledger_pre_restore_'
+const MAX_PRE_RESTORE_SNAPSHOTS = 5
 
 export interface BackupItem {
   filename: string
@@ -126,14 +130,14 @@ export class BackupManager {
           const latestDest = join(googleDrivePath, latestName)
           fs.copyFileSync(backupFilePath, latestDest)
           googleDriveCopied = true
-          this.cleanOldBackups(googleDrivePath, 30)
+          this.cleanOldBackups(googleDrivePath)
         } catch (err) {
           console.error('Google Drive backup error:', err)
         }
       }
 
-      // Keep max 30 backups locally
-      this.cleanOldBackups(this.backupDir, 30)
+      // Tiered retention: hourly / daily / monthly restore points
+      this.cleanOldBackups(this.backupDir)
 
       return {
         success: true,
@@ -238,12 +242,7 @@ export class BackupManager {
       // Take a safety snapshot of current DB before replacing
       this.ensureDir(this.backupDir)
       if (fs.existsSync(targetDbPath)) {
-        const safetyPath = join(this.backupDir, `lexledger_pre_restore_${Date.now()}.db`)
-        try {
-          await this.db.getSqlite().backup(safetyPath)
-        } catch {
-          fs.copyFileSync(targetDbPath, safetyPath)
-        }
+        await this.createPreRestoreSnapshot(targetDbPath)
       }
 
       // Close DB, remove WAL/SHM, and atomically swap
@@ -269,12 +268,55 @@ export class BackupManager {
     }
   }
 
-  private cleanOldBackups(dirPath: string, maxBackups = 30): void {
+  /**
+   * Snapshot of the live DB taken right before a restore. Encrypted with the
+   * recovery passphrase when encrypted backups are enabled, so it never leaves
+   * a plaintext copy of client data behind.
+   */
+  private async createPreRestoreSnapshot(targetDbPath: string): Promise<void> {
+    const plainPath = join(this.backupDir, `${PRE_RESTORE_PREFIX}${Date.now()}.db`)
+    try {
+      await this.db.getSqlite().backup(plainPath)
+    } catch {
+      fs.copyFileSync(targetDbPath, plainPath)
+    }
+
+    const shouldEncrypt =
+      this.db.getSetting('app_encrypt_backups') === 'true' &&
+      Boolean(this.authManager?.hasBackupPassphrase())
+    if (shouldEncrypt && this.authManager) {
+      const encOk = await this.authManager.encryptFile(plainPath, `${plainPath}.enc`)
+      if (!encOk) {
+        try { fs.unlinkSync(plainPath) } catch {}
+        throw new Error('Geri yükleme öncesi güvenlik kopyası şifrelenemedi; işlem iptal edildi.')
+      }
+      try { fs.unlinkSync(plainPath) } catch {}
+    }
+
+    this.cleanPreRestoreSnapshots()
+  }
+
+  private cleanPreRestoreSnapshots(): void {
+    try {
+      const snapshots = fs
+        .readdirSync(this.backupDir)
+        .filter((f) => f.startsWith(PRE_RESTORE_PREFIX))
+        .map((f) => ({ fullPath: join(this.backupDir, f), mtime: fs.statSync(join(this.backupDir, f)).mtimeMs }))
+        .sort((a, b) => b.mtime - a.mtime)
+      for (const item of snapshots.slice(MAX_PRE_RESTORE_SNAPSHOTS)) {
+        try { fs.unlinkSync(item.fullPath) } catch {}
+      }
+    } catch (err) {
+      console.error('Error cleaning pre-restore snapshots:', err)
+    }
+  }
+
+  private cleanOldBackups(dirPath: string, now: Date = new Date()): void {
     try {
       if (!fs.existsSync(dirPath)) return
 
-      const files = fs.readdirSync(dirPath)
-      const backupFiles = files
+      const items = fs
+        .readdirSync(dirPath)
         .filter(
           (file) =>
             file.startsWith('lexledger_backup_') &&
@@ -282,23 +324,15 @@ export class BackupManager {
         )
         .map((file) => {
           const fullPath = join(dirPath, file)
-          const stat = fs.statSync(fullPath)
-          return {
-            file,
-            fullPath,
-            mtime: stat.mtimeMs
-          }
+          const time = parseBackupTimestamp(file) ?? fs.statSync(fullPath).mtime
+          return { id: fullPath, time }
         })
-        .sort((a, b) => b.mtime - a.mtime)
 
-      if (backupFiles.length > maxBackups) {
-        const toDelete = backupFiles.slice(maxBackups)
-        for (const item of toDelete) {
-          try {
-            fs.unlinkSync(item.fullPath)
-          } catch (err) {
-            console.error(`Failed to delete older backup file: ${item.fullPath}`, err)
-          }
+      for (const fullPath of selectBackupsToDelete(items, now)) {
+        try {
+          fs.unlinkSync(fullPath)
+        } catch (err) {
+          console.error(`Failed to delete older backup file: ${fullPath}`, err)
         }
       }
     } catch (err) {
