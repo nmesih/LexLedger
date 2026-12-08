@@ -10,6 +10,19 @@ import {
   writePlainCopy
 } from './encryption'
 
+export interface OverdueInstallment {
+  id: number
+  fee_id: number
+  installment_no: number
+  amount: number
+  paid_amount: number
+  due_date: string
+  client_id: number
+  client_name: string
+  fee_description: string
+  case_title: string | null
+}
+
 export interface Client {
   id: number
   name: string
@@ -773,6 +786,15 @@ export class Database {
     `).all(feeId) as FeePayment[]
   }
 
+  public getFeePaymentsByClientId(clientId: number): FeePayment[] {
+    return this.db.prepare(`
+      SELECT fp.* FROM fee_payments fp
+      JOIN fees f ON f.id = fp.fee_id
+      WHERE f.client_id = ?
+      ORDER BY fp.payment_date ASC, fp.id ASC
+    `).all(clientId) as FeePayment[]
+  }
+
   public createFeePayment(data: CreateFeePaymentInput): FeePayment {
     const info = this.db.prepare(`
       INSERT INTO fee_payments (fee_id, installment_id, amount, payment_date, payment_method, notes)
@@ -851,6 +873,26 @@ export class Database {
       WHERE f.client_id = ?
       ORDER BY fi.due_date ASC, fi.installment_no ASC
     `).all(clientId) as (FeeInstallment & { fee_description: string })[]
+  }
+
+  /**
+   * Unpaid installments due on or before `today` (YYYY-MM-DD, the caller's local date),
+   * oldest first, with client context. Powers the "Bugün" screen.
+   */
+  public getOverdueInstallments(today: string): OverdueInstallment[] {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) {
+      throw new Error('Geçersiz tarih biçimi (YYYY-AA-GG bekleniyor).')
+    }
+    return this.db.prepare(`
+      SELECT fi.id, fi.fee_id, fi.installment_no, fi.amount, fi.paid_amount, fi.due_date,
+             f.client_id, cl.name AS client_name, f.description AS fee_description, ca.title AS case_title
+      FROM fee_installments fi
+      JOIN fees f ON f.id = fi.fee_id
+      JOIN clients cl ON cl.id = f.client_id
+      LEFT JOIN cases ca ON ca.id = f.case_id
+      WHERE fi.status = 'BEKLIYOR' AND fi.due_date <= ?
+      ORDER BY fi.due_date ASC, fi.id ASC
+    `).all(today) as OverdueInstallment[]
   }
 
   public createInstallment(data: CreateInstallmentInput): FeeInstallment {

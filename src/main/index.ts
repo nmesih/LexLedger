@@ -348,6 +348,10 @@ function setupIpcHandlers(): void {
     ensureUnlocked()
     return db.getFeePaymentsByFeeId(feeId)
   })
+  ipcMain.handle('feePayments:getByClientId', (_, clientId: number) => {
+    ensureUnlocked()
+    return db.getFeePaymentsByClientId(clientId)
+  })
   ipcMain.handle('feePayments:create', (_, data) => {
     ensureUnlocked()
     const res = db.createFeePayment(data)
@@ -381,6 +385,10 @@ function setupIpcHandlers(): void {
     const res = db.updateFeeWithInstallments(feeId, feeData, installments)
     triggerAutoBackup()
     return res
+  })
+  ipcMain.handle('feeInstallments:getOverdue', (_, today: string) => {
+    ensureUnlocked()
+    return db.getOverdueInstallments(today)
   })
   ipcMain.handle('feeInstallments:pay', (_, installmentId: number, paymentData) => {
     ensureUnlocked()
