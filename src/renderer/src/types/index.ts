@@ -63,6 +63,9 @@ export interface FeeInstallment {
   created_at: string
 }
 
+export type { OverdueInstallment } from '../utils/todayAgenda'
+import type { OverdueInstallment } from '../utils/todayAgenda'
+
 export interface ClientExpense {
   id: number
   client_id: number
@@ -236,6 +239,7 @@ export interface WindowApi {
   feeInstallments: {
     getByFeeId: (feeId: number) => Promise<FeeInstallment[]>
     getByClientId: (clientId: number) => Promise<FeeInstallment[]>
+    getOverdue: (today: string) => Promise<OverdueInstallment[]>
     createWithFee: (
       feeData: Omit<Fee, 'id' | 'created_at' | 'collected_amount' | 'remaining_amount' | 'client_name' | 'case_title'>,
       installments: Array<{ installment_no: number; amount: number; due_date: string; notes?: string | null }>

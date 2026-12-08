@@ -46,6 +46,7 @@ export const api = {
       ipcRenderer.invoke('feeInstallments:createWithFee', feeData, installments),
     updateWithFee: (feeId: number, feeData: unknown, installments?: unknown) =>
       ipcRenderer.invoke('feeInstallments:updateWithFee', feeId, feeData, installments),
+    getOverdue: (today: string) => ipcRenderer.invoke('feeInstallments:getOverdue', today),
     pay: (installmentId: number, paymentData: unknown) =>
       ipcRenderer.invoke('feeInstallments:pay', installmentId, paymentData),
     delete: (id: number) => ipcRenderer.invoke('feeInstallments:delete', id)
