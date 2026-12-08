@@ -738,6 +738,15 @@ export class Database {
     `).all(feeId) as FeePayment[]
   }
 
+  public getFeePaymentsByClientId(clientId: number): FeePayment[] {
+    return this.db.prepare(`
+      SELECT fp.* FROM fee_payments fp
+      JOIN fees f ON f.id = fp.fee_id
+      WHERE f.client_id = ?
+      ORDER BY fp.payment_date ASC, fp.id ASC
+    `).all(clientId) as FeePayment[]
+  }
+
   public createFeePayment(data: CreateFeePaymentInput): FeePayment {
     const info = this.db.prepare(`
       INSERT INTO fee_payments (fee_id, installment_id, amount, payment_date, payment_method, notes)
