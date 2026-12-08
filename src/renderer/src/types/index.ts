@@ -285,6 +285,7 @@ export interface WindowApi {
     getSettings: () => Promise<AuthSettings>
     updateSettings: (settings: Partial<AuthSettings>) => Promise<{ success: boolean }>
     setBackupPassphrase: (passphrase: string) => Promise<{ success: boolean; error?: string }>
+    onLocked: (callback: () => void) => () => void
   }
   app: {
     getVersion: () => Promise<string>
@@ -294,7 +295,7 @@ export interface WindowApi {
     set: (key: string, value: any) => Promise<void>
   }
   backup: {
-    perform: (customDir?: string) => Promise<BackupResult>
+    perform: () => Promise<BackupResult>
     selectDirectory: () => Promise<string | null>
     getList: () => Promise<BackupItem[]>
     getDir: () => Promise<string>

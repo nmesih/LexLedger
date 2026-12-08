@@ -152,7 +152,7 @@ export const Settings: React.FC = () => {
         setDrivePath(selected)
         await window.api.settings.set('google_drive_path', selected)
         // Automatically perform a sync backup to verify
-        const res = await window.api.backup.perform(selected)
+        const res = await window.api.backup.perform()
         if (res?.success) {
           setBackupStatusMessage('Google Drive klasörü başarıyla bağlandı ve ilk yedek kopyalandı!')
           setBackupStatusType('success')
@@ -377,7 +377,7 @@ export const Settings: React.FC = () => {
       if (trimmedDrive) {
         await window.api.settings.set('google_drive_path', trimmedDrive)
       }
-      const res = await window.api.backup.perform(trimmedDrive || undefined)
+      const res = await window.api.backup.perform()
 
       if (res && res.success) {
         const msg = res.googleDriveCopied

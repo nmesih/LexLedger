@@ -1,9 +1,10 @@
-import { app, shell, BrowserWindow, ipcMain, dialog, safeStorage } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, safeStorage, powerMonitor } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { Database } from './database'
 import { BackupManager } from './backup'
 import { AuthManager } from './auth'
+import { canRendererReadSetting, canRendererWriteSetting, filterRendererSettings } from './settingsPolicy'
 import fs from 'fs'
 
 let mainWindow: BrowserWindow | null = null
@@ -97,6 +98,7 @@ app.whenReady().then(() => {
 
   setupIpcHandlers()
   createWindow()
+  setupSystemLockHandlers()
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -120,6 +122,23 @@ app.on('before-quit', () => {
     console.error('Error closing database:', err)
   }
 })
+
+/**
+ * Lock the session whenever the OS screen locks or the machine sleeps, so an
+ * unattended laptop never shows client data. Inactivity auto-lock alone is not
+ * enough: it only runs inside the renderer and can be throttled in background.
+ */
+function setupSystemLockHandlers(): void {
+  const lockNow = (): void => {
+    if (!authManager?.isPinSet()) return
+    authManager.lock()
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('auth:locked')
+    }
+  }
+  powerMonitor.on('lock-screen', lockNow)
+  powerMonitor.on('suspend', lockNow)
+}
 
 let autoBackupTimer: NodeJS.Timeout | null = null
 function triggerAutoBackup(): void {
@@ -436,20 +455,28 @@ function setupIpcHandlers(): void {
   // ─── SETTINGS ───
   ipcMain.handle('settings:get', (_, key?: string) => {
     if (key === 'office_name') {
+      // Shown on the lock screen, so readable while locked
       return db.getSetting('office_name')
     }
     ensureUnlocked()
-    return key ? db.getSetting(key) : db.getSettings()
+    if (key === undefined) return filterRendererSettings(db.getSettings())
+    if (!canRendererReadSetting(key)) throw new Error('Bu ayar okunamaz.')
+    return db.getSetting(key)
   })
   ipcMain.handle('settings:set', (_, key: string, value: string) => {
     ensureUnlocked()
-    return db.setSetting(key, value)
+    if (!canRendererWriteSetting(key)) {
+      throw new Error('Bu ayar bu yolla değiştirilemez.')
+    }
+    return db.setSetting(key, typeof value === 'string' ? value : String(value ?? ''))
   })
 
   // ─── BACKUP ───
-  ipcMain.handle('backup:perform', (_, customDir?: string) => {
+  ipcMain.handle('backup:perform', () => {
     ensureUnlocked()
-    return backupManager.performBackup(customDir)
+    // The secondary folder comes from the stored google_drive_path setting,
+    // never from an arbitrary renderer-supplied path.
+    return backupManager.performBackup()
   })
   ipcMain.handle('backup:selectDirectory', async () => {
     ensureUnlocked()
@@ -555,8 +582,10 @@ function setupIpcHandlers(): void {
     triggerAutoBackup()
     return res
   })
-  ipcMain.handle('calendar:deduplicate', () => {
+  ipcMain.handle('calendar:deduplicate', async () => {
     ensureUnlocked()
+    // Deduplication deletes rows: take a restore point first
+    await backupManager.performBackup()
     const res = db.deduplicateCalendarEvents()
     if (res > 0) triggerAutoBackup()
     return res
@@ -585,6 +614,7 @@ function setupIpcHandlers(): void {
         const filePath = result.filePaths[0]
         const buf = fs.readFileSync(filePath)
         const fileContent = decodeBufferToText(buf)
+        await backupManager.performBackup()
         const importResult = db.importIcsContent(fileContent)
         triggerAutoBackup()
         return { success: true, filePath, ...importResult }
@@ -595,9 +625,10 @@ function setupIpcHandlers(): void {
       return { success: false, errors: [err?.message || 'Dosya seçilirken veya okunurken hata oluştu.'] }
     }
   })
-  ipcMain.handle('calendar:importIcsContent', (_, content: string) => {
+  ipcMain.handle('calendar:importIcsContent', async (_, content: string) => {
     ensureUnlocked()
     try {
+      await backupManager.performBackup()
       const res = db.importIcsContent(content)
       triggerAutoBackup()
       return { success: true, ...res }

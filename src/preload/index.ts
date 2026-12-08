@@ -96,7 +96,13 @@ export const api = {
     updateSettings: (settings: { autoLockMinutes?: number; encryptBackups?: boolean }) =>
       ipcRenderer.invoke('auth:updateSettings', settings),
     setBackupPassphrase: (passphrase: string) =>
-      ipcRenderer.invoke('auth:setBackupPassphrase', passphrase)
+      ipcRenderer.invoke('auth:setBackupPassphrase', passphrase),
+    // Fired when the main process locks the session (OS screen lock, sleep)
+    onLocked: (callback: () => void): (() => void) => {
+      const listener = (): void => callback()
+      ipcRenderer.on('auth:locked', listener)
+      return () => ipcRenderer.removeListener('auth:locked', listener)
+    }
   },
 
   // ─── APP ───
@@ -112,7 +118,7 @@ export const api = {
 
   // ─── BACKUP ───
   backup: {
-    perform: (customDir?: string) => ipcRenderer.invoke('backup:perform', customDir),
+    perform: () => ipcRenderer.invoke('backup:perform'),
     selectDirectory: () => ipcRenderer.invoke('backup:selectDirectory'),
     getList: () => ipcRenderer.invoke('backup:getList'),
     getDir: () => ipcRenderer.invoke('backup:getDir'),

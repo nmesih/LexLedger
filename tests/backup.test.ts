@@ -86,3 +86,24 @@ test('BackupManager.restoreBackup rejects non-SQLite files', async () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('pre-restore safety snapshot is encrypted when encrypted backups are enabled', async () => {
+  const { dir, db, auth, backup } = setupEnv()
+  try {
+    db.createClient({ name: 'Gizli Müvekkil' })
+    auth.setBackupPassphrase('Kurtarma2026!')
+    auth.updateSettings({ encryptBackups: true })
+    const res = await backup.performBackup()
+    assert.equal(res.success, true)
+
+    const restore = await backup.restoreBackup(res.path!, 'Kurtarma2026!')
+    assert.equal(restore.success, true)
+
+    const snapshots = fs.readdirSync(path.join(dir, 'backups')).filter((f) => f.startsWith('lexledger_pre_restore_'))
+    assert.equal(snapshots.length, 1)
+    assert.ok(snapshots[0].endsWith('.db.enc'), `snapshot must be encrypted: ${snapshots[0]}`)
+  } finally {
+    try { db.close() } catch {}
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
