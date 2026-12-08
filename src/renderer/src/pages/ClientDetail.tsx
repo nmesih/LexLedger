@@ -23,9 +23,11 @@ import {
   DollarSign,
   History,
   CalendarClock,
-  Split
+  Split,
+  Scale
 } from 'lucide-react'
 import Modal from '../components/ui/Modal'
+import ClientStatementTab from '../components/client/ClientStatementTab'
 import Badge from '../components/ui/Badge'
 import { addMonthsSafe, getTodayYmd, isYmdBeforeToday, parseYmdLocal, toLocalYmd } from '../utils/date'
 import {
@@ -37,7 +39,7 @@ import {
   ClientExpense
 } from '../types'
 
-type ActiveTab = 'davalar' | 'ucretler' | 'masraflar' | 'notlar'
+type ActiveTab = 'davalar' | 'ucretler' | 'masraflar' | 'ekstre' | 'notlar'
 
 export const ClientDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>()
@@ -54,14 +56,14 @@ export const ClientDetail: React.FC = () => {
 
   const initialTab = (searchParams.get('tab') as ActiveTab) || 'davalar'
   const [activeTab, setActiveTab] = useState<ActiveTab>(
-    ['davalar', 'ucretler', 'masraflar', 'notlar'].includes(initialTab) ? initialTab : 'davalar'
+    ['davalar', 'ucretler', 'masraflar', 'ekstre', 'notlar'].includes(initialTab) ? initialTab : 'davalar'
   )
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     const tabParam = searchParams.get('tab') as ActiveTab
-    if (tabParam && ['davalar', 'ucretler', 'masraflar', 'notlar'].includes(tabParam)) {
+    if (tabParam && ['davalar', 'ucretler', 'masraflar', 'ekstre', 'notlar'].includes(tabParam)) {
       setActiveTab(tabParam)
     }
   }, [searchParams])
@@ -976,6 +978,18 @@ export const ClientDetail: React.FC = () => {
           </button>
 
           <button
+            onClick={() => setActiveTab('ekstre')}
+            className={`py-3 px-1 border-b-2 font-semibold text-sm flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'ekstre'
+                ? 'border-[#C9A84C] text-[#0F1B2D]'
+                : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
+            }`}
+          >
+            <Scale className="w-4 h-4" />
+            <span>Cari Ekstre</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('notlar')}
             className={`py-3 px-1 border-b-2 font-semibold text-sm flex items-center gap-2 transition-all cursor-pointer ${
               activeTab === 'notlar'
@@ -1508,6 +1522,10 @@ export const ClientDetail: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+
+      {activeTab === 'ekstre' && client && (
+        <ClientStatementTab clientId={clientId} clientName={client.name} fees={fees} expenses={expenses} />
       )}
 
       {/* TAB CONTENT 4: NOTLAR */}

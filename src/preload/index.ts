@@ -34,6 +34,7 @@ export const api = {
   // ─── FEE PAYMENTS ───
   feePayments: {
     getByFeeId: (feeId: number) => ipcRenderer.invoke('feePayments:getByFeeId', feeId),
+    getByClientId: (clientId: number) => ipcRenderer.invoke('feePayments:getByClientId', clientId),
     create: (data: unknown) => ipcRenderer.invoke('feePayments:create', data),
     delete: (id: number) => ipcRenderer.invoke('feePayments:delete', id)
   },

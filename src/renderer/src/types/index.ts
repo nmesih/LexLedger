@@ -233,6 +233,7 @@ export interface WindowApi {
   }
   feePayments: {
     getByFeeId: (feeId: number) => Promise<FeePayment[]>
+    getByClientId: (clientId: number) => Promise<FeePayment[]>
     create: (data: Omit<FeePayment, 'id' | 'created_at'>) => Promise<FeePayment>
     delete: (id: number) => Promise<void | boolean>
   }

@@ -321,6 +321,10 @@ function setupIpcHandlers(): void {
     ensureUnlocked()
     return db.getFeePaymentsByFeeId(feeId)
   })
+  ipcMain.handle('feePayments:getByClientId', (_, clientId: number) => {
+    ensureUnlocked()
+    return db.getFeePaymentsByClientId(clientId)
+  })
   ipcMain.handle('feePayments:create', (_, data) => {
     ensureUnlocked()
     const res = db.createFeePayment(data)
