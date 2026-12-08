@@ -355,6 +355,10 @@ function setupIpcHandlers(): void {
     triggerAutoBackup()
     return res
   })
+  ipcMain.handle('feeInstallments:getOverdue', (_, today: string) => {
+    ensureUnlocked()
+    return db.getOverdueInstallments(today)
+  })
   ipcMain.handle('feeInstallments:pay', (_, installmentId: number, paymentData) => {
     ensureUnlocked()
     const res = db.payInstallment(installmentId, paymentData)
