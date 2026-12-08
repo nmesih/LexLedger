@@ -274,3 +274,32 @@ test('zero, negative and non-numeric amounts are rejected', () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a payment entered without an installment reduces the oldest open installments', () => {
+  const { db, dir } = createTempDb()
+  try {
+    const client = db.createClient({ name: 'Toplu Tahsilat' })
+    const { fee } = db.createFeeWithInstallments(
+      { client_id: client.id, description: 'Ücret', total_amount: 15000, date: '2026-01-01' },
+      [
+        { installment_no: 1, amount: 5000, due_date: '2026-02-01' },
+        { installment_no: 2, amount: 5000, due_date: '2026-03-01' },
+        { installment_no: 3, amount: 5000, due_date: '2026-04-01' }
+      ]
+    )
+    const p1 = db.createFeePayment({ fee_id: fee.id, amount: 7000, payment_date: '2026-02-05', payment_method: 'NAKİT' } as any)
+    let rows = db.getInstallmentsByFeeId(fee.id)
+    assert.deepEqual(rows.map((r) => [r.status, r.paid_amount]), [['ODENDI', 5000], ['BEKLIYOR', 2000], ['BEKLIYOR', 0]])
+
+    db.createFeePayment({ fee_id: fee.id, amount: 8000, payment_date: '2026-03-05', payment_method: 'NAKİT' } as any)
+    rows = db.getInstallmentsByFeeId(fee.id)
+    assert.ok(rows.every((r) => r.status === 'ODENDI'))
+
+    db.deleteFeePayment(p1.id)
+    rows = db.getInstallmentsByFeeId(fee.id)
+    assert.deepEqual(rows.map((r) => [r.status, r.paid_amount]), [['ODENDI', 5000], ['BEKLIYOR', 3000], ['BEKLIYOR', 0]])
+  } finally {
+    db.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
