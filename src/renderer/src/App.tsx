@@ -50,8 +50,10 @@ export const App: React.FC = () => {
 
     window.addEventListener('app-auth-changed', handleAuthChange)
     window.addEventListener('app-lock-session', handleManualLock)
+    const unsubscribeSystemLock = window.api.auth.onLocked(() => setIsLocked(true))
 
     return () => {
+      unsubscribeSystemLock()
       window.removeEventListener('app-auth-changed', handleAuthChange)
       window.removeEventListener('app-lock-session', handleManualLock)
     }

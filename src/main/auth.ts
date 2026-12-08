@@ -24,12 +24,15 @@ export interface VerifyPinResult {
 
 const MAGIC_HEADER = Buffer.from('LEXLEDGER_ENC_V1') // 16 bytes exactly
 const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 }
+const MAX_ATTEMPTS_BEFORE_LOCKOUT = 5
+const BASE_LOCKOUT_MS = 30_000
+const MAX_LOCKOUT_MS = 15 * 60_000
+const FAILED_ATTEMPTS_KEY = 'app_pin_failed_attempts'
+const LOCKOUT_UNTIL_KEY = 'app_pin_lockout_until'
 
 export class AuthManager {
   private db: Database
   private locked: boolean = false
-  private failedAttempts: number = 0
-  private lockoutUntil: number | null = null
   private secretProtector?: SecretProtector
 
   constructor(db: Database, secretProtector?: SecretProtector) {
@@ -73,8 +76,24 @@ export class AuthManager {
    */
   public forceUnlock(): void {
     this.locked = false
-    this.failedAttempts = 0
-    this.lockoutUntil = null
+    this.resetFailedAttempts()
+  }
+
+  // Failed-attempt state is persisted so that restarting the app does not
+  // reset the brute-force lockout.
+  private getFailedAttempts(): number {
+    const n = parseInt(this.db.getSetting(FAILED_ATTEMPTS_KEY) || '0', 10)
+    return isNaN(n) ? 0 : n
+  }
+
+  private getLockoutUntil(): number | null {
+    const n = parseInt(this.db.getSetting(LOCKOUT_UNTIL_KEY) || '', 10)
+    return isNaN(n) || n <= 0 ? null : n
+  }
+
+  private resetFailedAttempts(): void {
+    this.db.setSetting(FAILED_ATTEMPTS_KEY, '0')
+    this.db.setSetting(LOCKOUT_UNTIL_KEY, '')
   }
 
   /**
@@ -88,8 +107,9 @@ export class AuthManager {
     }
 
     const now = Date.now()
-    if (this.lockoutUntil && now < this.lockoutUntil) {
-      const remainingSeconds = Math.ceil((this.lockoutUntil - now) / 1000)
+    const lockoutUntil = this.getLockoutUntil()
+    if (lockoutUntil && now < lockoutUntil) {
+      const remainingSeconds = Math.ceil((lockoutUntil - now) / 1000)
       return {
         success: false,
         error: `Çok fazla hatalı deneme yapıldı. Lütfen ${remainingSeconds} saniye bekleyin.`,
@@ -112,8 +132,7 @@ export class AuthManager {
       ) {
         // Success
         this.locked = false
-        this.failedAttempts = 0
-        this.lockoutUntil = null
+        this.resetFailedAttempts()
         return { success: true }
       }
     } catch (err) {
@@ -121,18 +140,21 @@ export class AuthManager {
     }
 
     // Failed attempt
-    this.failedAttempts += 1
-    const maxAttempts = 5
-    const remainingAttempts = Math.max(0, maxAttempts - this.failedAttempts)
+    const failedAttempts = this.getFailedAttempts() + 1
+    this.db.setSetting(FAILED_ATTEMPTS_KEY, String(failedAttempts))
+    const remainingAttempts = Math.max(0, MAX_ATTEMPTS_BEFORE_LOCKOUT - failedAttempts)
 
-    if (this.failedAttempts >= maxAttempts) {
-      // 30 seconds lockout
-      this.lockoutUntil = Date.now() + 30000
+    if (failedAttempts >= MAX_ATTEMPTS_BEFORE_LOCKOUT) {
+      // 30s, then doubling for each further failure, capped at 15 minutes
+      const exponent = failedAttempts - MAX_ATTEMPTS_BEFORE_LOCKOUT
+      const lockoutMs = Math.min(MAX_LOCKOUT_MS, BASE_LOCKOUT_MS * 2 ** exponent)
+      this.db.setSetting(LOCKOUT_UNTIL_KEY, String(Date.now() + lockoutMs))
+      const seconds = Math.ceil(lockoutMs / 1000)
       return {
         success: false,
-        error: 'Çok fazla hatalı deneme! Güvenliğiniz için 30 saniye süreyle kilitlendi.',
+        error: `Çok fazla hatalı deneme! Güvenliğiniz için ${seconds} saniye süreyle kilitlendi.`,
         remainingAttempts: 0,
-        lockoutRemainingSeconds: 30
+        lockoutRemainingSeconds: seconds
       }
     }
 
@@ -175,8 +197,7 @@ export class AuthManager {
     }
 
     this.locked = false
-    this.failedAttempts = 0
-    this.lockoutUntil = null
+    this.resetFailedAttempts()
 
     return { success: true }
   }
@@ -198,8 +219,7 @@ export class AuthManager {
     this.db.setSetting('app_pin_hash', '')
     this.db.setSetting('app_pin_salt', '')
     this.locked = false
-    this.failedAttempts = 0
-    this.lockoutUntil = null
+    this.resetFailedAttempts()
 
     return { success: true }
   }

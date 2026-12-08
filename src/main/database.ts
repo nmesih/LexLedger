@@ -294,6 +294,26 @@ export interface ClientFinancialSummary {
   unreimbursedExpenses?: number
 }
 
+/**
+ * Validates a money amount coming over IPC and rounds it to kuruş so that
+ * floating-point noise (0.1 + 0.2) never reaches the database.
+ */
+export function toAmount(value: unknown, field: string, opts: { allowZero?: boolean } = {}): number {
+  const n = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(n) || n < 0 || (!opts.allowZero && n === 0)) {
+    throw new Error(`${field} geçerli bir tutar olmalıdır.`)
+  }
+  return Math.round(n * 100) / 100
+}
+
+/** Today's date in local time (YYYY-MM-DD); toISOString() would use UTC. */
+export function localTodayYmd(now: Date = new Date()): string {
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+const AMOUNT_EPSILON = 0.005
+
 export class Database {
   private db: BetterSqlite3Database
   public readonly dbPath: string
@@ -448,8 +468,8 @@ export class Database {
       )
     }
 
-    // Clean up any historical duplicate entries on startup
-    this.deduplicateCalendarEvents()
+    // NOTE: duplicate cleanup is intentionally NOT run on startup. It deletes
+    // rows, so it only runs on explicit user action (after a safety backup).
   }
 
   public getSqlite(): BetterSqlite3Database {
@@ -655,7 +675,7 @@ export class Database {
       data.client_id,
       data.case_id ?? null,
       data.description,
-      data.total_amount,
+      toAmount(data.total_amount, 'Ücret tutarı', { allowZero: true }),
       data.date,
       data.notes || null
     )
@@ -680,7 +700,12 @@ export class Database {
     }
 
     const setClause = keys.map((k) => `"${k}" = ?`).join(', ')
-    const values = keys.map((k) => (data as Record<string, unknown>)[k])
+    const values = keys.map((k) => {
+      const v = (data as Record<string, unknown>)[k]
+      return k === 'total_amount' || k === 'collected_amount'
+        ? toAmount(v, 'Ücret tutarı', { allowZero: true })
+        : v
+    })
 
     this.db.prepare(`UPDATE fees SET ${setClause} WHERE id = ?`).run(...values, id)
     return this.getFeeById(id)
@@ -707,8 +732,8 @@ export class Database {
     `).run(
       data.fee_id,
       data.installment_id ?? null,
-      data.amount,
-      data.payment_date,
+      toAmount(data.amount, 'Tahsilat tutarı'),
+      data.payment_date || localTodayYmd(),
       data.payment_method || 'HAVALE',
       data.notes || null
     )
@@ -725,16 +750,29 @@ export class Database {
       const transaction = this.db.transaction(() => {
         this.db.prepare(`DELETE FROM fee_payments WHERE id = ?`).run(id)
         if (row.installment_id) {
-          this.db.prepare(`
-            UPDATE fee_installments
-            SET status = 'BEKLIYOR', paid_amount = 0, payment_date = NULL
-            WHERE id = ?
-          `).run(row.installment_id)
+          this.syncInstallmentFromPayments(row.installment_id)
         }
         this.syncFeeCollectedAmount(row.fee_id)
       })
       transaction()
     }
+  }
+
+  /** Recomputes an installment's paid amount, status and last payment date from its payments. */
+  private syncInstallmentFromPayments(installmentId: number): void {
+    const inst = this.db
+      .prepare(`SELECT amount FROM fee_installments WHERE id = ?`)
+      .get(installmentId) as { amount: number } | undefined
+    if (!inst) return
+    const agg = this.db.prepare(`
+      SELECT COALESCE(SUM(amount), 0) as paid, MAX(payment_date) as last_date
+      FROM fee_payments WHERE installment_id = ?
+    `).get(installmentId) as { paid: number; last_date: string | null }
+    const paid = Math.round(agg.paid * 100) / 100
+    const status = paid > 0 && paid + AMOUNT_EPSILON >= inst.amount ? 'ODENDI' : 'BEKLIYOR'
+    this.db.prepare(`
+      UPDATE fee_installments SET paid_amount = ?, status = ?, payment_date = ? WHERE id = ?
+    `).run(paid, status, paid > 0 ? agg.last_date : null, installmentId)
   }
 
   private syncFeeCollectedAmount(feeId: number): void {
@@ -774,10 +812,10 @@ export class Database {
     `).run(
       data.fee_id,
       data.installment_no,
-      Number(data.amount) || 0,
+      toAmount(data.amount, 'Taksit tutarı'),
       data.due_date,
       data.status || 'BEKLIYOR',
-      Number(data.paid_amount) || 0,
+      toAmount(data.paid_amount ?? 0, 'Ödenen tutar', { allowZero: true }),
       data.payment_date || null,
       data.notes || null
     )
@@ -803,7 +841,7 @@ export class Database {
           const info = insertStmt.run(
             createdFee.id,
             item.installment_no,
-            Number(item.amount) || 0,
+            toAmount(item.amount, `${item.installment_no}. taksit tutarı`),
             item.due_date,
             item.notes || null
           )
@@ -858,7 +896,7 @@ export class Database {
             insertStmt.run(
               feeId,
               item.installment_no,
-              Number(item.amount) || 0,
+              toAmount(item.amount, `${item.installment_no}. taksit tutarı`),
               item.due_date,
               item.notes || null
             )
@@ -883,24 +921,20 @@ export class Database {
       throw new Error('Taksit kaydı bulunamadı.')
     }
 
-    const payAmount = Number(paymentData.amount) || inst.amount
-    const paymentDate = paymentData.payment_date || new Date().toISOString().split('T')[0]
+    if (inst.status === 'ODENDI') {
+      throw new Error('Bu taksit zaten tahsil edilmiş.')
+    }
+    const payAmount = toAmount(paymentData.amount, 'Tahsilat tutarı')
+    const remaining = Math.round((inst.amount - (inst.paid_amount || 0)) * 100) / 100
+    if (payAmount > remaining + AMOUNT_EPSILON) {
+      throw new Error(`Tahsilat tutarı taksitte kalan ${remaining.toFixed(2)} ₺ tutarını aşamaz.`)
+    }
+    const paymentDate = paymentData.payment_date || localTodayYmd()
     const paymentMethod = paymentData.payment_method || 'HAVALE'
 
     let createdPayment: FeePayment
 
     const transaction = this.db.transaction(() => {
-      // 1. Mark installment as ODENDI
-      this.db.prepare(`
-        UPDATE fee_installments
-        SET status = 'ODENDI',
-            paid_amount = ?,
-            payment_date = ?,
-            notes = COALESCE(?, notes)
-        WHERE id = ?
-      `).run(payAmount, paymentDate, paymentData.notes || null, installmentId)
-
-      // 2. Insert into fee_payments linked to this installment
       const info = this.db.prepare(`
         INSERT INTO fee_payments (fee_id, installment_id, amount, payment_date, payment_method, notes)
         VALUES (?, ?, ?, ?, ?, ?)
@@ -913,6 +947,7 @@ export class Database {
         paymentData.notes || `${inst.installment_no}. Taksit Tahsilatı`
       )
 
+      this.syncInstallmentFromPayments(installmentId)
       this.syncFeeCollectedAmount(inst.fee_id)
       createdPayment = this.db.prepare(`SELECT * FROM fee_payments WHERE id = ?`).get(Number(info.lastInsertRowid)) as FeePayment
     })
@@ -966,10 +1001,10 @@ export class Database {
       data.client_id,
       data.case_id ? Number(data.case_id) : null,
       data.description,
-      Number(data.amount) || 0,
+      toAmount(data.amount, 'Masraf tutarı', { allowZero: true }),
       data.paid_by || 'OFİS',
       reimbursedInt,
-      Number(data.reimbursed_amount) || 0,
+      toAmount(data.reimbursed_amount ?? 0, 'İade tutarı', { allowZero: true }),
       data.date
     )
     return this.getClientExpenseById(Number(info.lastInsertRowid))!
@@ -994,7 +1029,7 @@ export class Database {
       } else if (key === 'case_id') {
         sanitizedData[key] = value ? Number(value) : null
       } else if (key === 'amount' || key === 'reimbursed_amount') {
-        sanitizedData[key] = Number(value) || 0
+        sanitizedData[key] = toAmount(value, key === 'amount' ? 'Masraf tutarı' : 'İade tutarı', { allowZero: true })
       } else {
         sanitizedData[key] = value
       }
@@ -1056,7 +1091,7 @@ export class Database {
     `).run(
       data.category,
       data.description,
-      data.amount,
+      toAmount(data.amount, 'Gider tutarı'),
       data.date,
       month,
       year
@@ -1090,7 +1125,10 @@ export class Database {
     }
 
     const setClause = keys.map((k) => `"${k}" = ?`).join(', ')
-    const values = keys.map((k) => (modifiedData as Record<string, unknown>)[k])
+    const values = keys.map((k) => {
+      const v = (modifiedData as Record<string, unknown>)[k]
+      return k === 'amount' ? toAmount(v, 'Gider tutarı') : v
+    })
 
     this.db.prepare(`UPDATE office_expenses SET ${setClause} WHERE id = ?`).run(...values, id)
     return this.getOfficeExpenseById(id)
@@ -1781,11 +1819,23 @@ export class Database {
         FROM calendar_events e1
         JOIN calendar_events e2 ON e1.id < e2.id
           AND e1.start_date = e2.start_date
+          AND e1.event_type = e2.event_type
           AND (
-            (e1.ics_uid IS NOT NULL AND e1.ics_uid != '' AND e1.ics_uid = e2.ics_uid)
-            OR (e1.file_no IS NOT NULL AND e1.file_no != '' AND e1.file_no = e2.file_no AND e1.title = e2.title)
-            OR (e1.start_time IS NOT NULL AND e1.start_time != '' AND e1.start_time = e2.start_time AND e1.court IS NOT NULL AND e1.court != '' AND e1.court = e2.court AND e1.event_type = e2.event_type)
-            OR (e1.start_time IS NOT NULL AND e1.start_time != '' AND e1.start_time = e2.start_time AND e1.title = e2.title)
+            -- 1. Same calendar UID: the same event imported twice
+            (IFNULL(e1.ics_uid, '') != '' AND e1.ics_uid = e2.ics_uid)
+            -- 2. Same file, same title, compatible time
+            OR (IFNULL(e1.file_no, '') != '' AND e1.file_no = e2.file_no AND e1.title = e2.title
+                AND (IFNULL(e1.start_time, '') = '' OR IFNULL(e2.start_time, '') = '' OR e1.start_time = e2.start_time))
+            -- 3. Same court and time (UYAP vs. personal calendar copy), unless the file numbers differ
+            OR (IFNULL(e1.start_time, '') != '' AND e1.start_time = e2.start_time
+                AND IFNULL(e1.court, '') != '' AND e1.court = e2.court
+                AND (IFNULL(e1.file_no, '') = '' OR IFNULL(e2.file_no, '') = '' OR e1.file_no = e2.file_no))
+            -- 4. Fully identical entry (title, time, court, file, location)
+            OR (e1.title = e2.title
+                AND IFNULL(e1.start_time, '') = IFNULL(e2.start_time, '')
+                AND IFNULL(e1.court, '') = IFNULL(e2.court, '')
+                AND IFNULL(e1.file_no, '') = IFNULL(e2.file_no, '')
+                AND IFNULL(e1.location, '') = IFNULL(e2.location, ''))
           )
       `).all() as Array<{ keep_id: number; delete_id: number; e2_uid: string | null }>
 

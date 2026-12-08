@@ -156,3 +156,121 @@ test('updateCase ignores removed closed_at field and getMonthlyStats uses (year,
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('deduplicateCalendarEvents never merges different hearings that only share date, time and title', () => {
+  const { db, dir } = createTempDb()
+  try {
+    db.createCalendarEvent({ title: 'Duruşma', event_type: 'DURUSMA', start_date: '2026-12-21', start_time: '09:30', court: 'İstanbul 4. Asliye Ticaret' })
+    db.createCalendarEvent({ title: 'Duruşma', event_type: 'DURUSMA', start_date: '2026-12-21', start_time: '09:30', court: 'Kadıköy 2. Aile' })
+    // Same court and time but different files: two distinct hearings
+    db.createCalendarEvent({ title: 'Duruşma', event_type: 'DURUSMA', start_date: '2026-12-22', start_time: '10:00', court: 'Bakırköy 1. İş', file_no: '2024/1 E.' })
+    db.createCalendarEvent({ title: 'Duruşma', event_type: 'DURUSMA', start_date: '2026-12-22', start_time: '10:00', court: 'Bakırköy 1. İş', file_no: '2024/2 E.' })
+
+    assert.equal(db.deduplicateCalendarEvents(), 0)
+    assert.equal(db.getAllCalendarEvents().length, 4)
+  } finally {
+    db.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('deduplicateCalendarEvents still merges the same hearing imported from two sources', () => {
+  const { db, dir } = createTempDb()
+  try {
+    // UYAP export (has file_no) and Apple Calendar copy (no file_no) of one hearing
+    db.createCalendarEvent({ title: '2024/9 E. Duruşma', event_type: 'DURUSMA', start_date: '2026-12-23', start_time: '11:00', court: 'Ankara 3. Asliye Hukuk', file_no: '2024/9 E.', ics_uid: 'x@avukat-portal' })
+    db.createCalendarEvent({ title: 'Duruşma - Ankara', event_type: 'DURUSMA', start_date: '2026-12-23', start_time: '11:00', court: 'Ankara 3. Asliye Hukuk', ics_uid: 'apple-uuid' })
+    assert.equal(db.deduplicateCalendarEvents(), 1)
+  } finally {
+    db.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('opening the database does not silently delete calendar events', () => {
+  const { db, dir } = createTempDb()
+  const dbPath = path.join(dir, 'test.db')
+  try {
+    db.createCalendarEvent({ title: 'Cevap Süresi', event_type: 'SURELI_IS', start_date: '2026-12-20', file_no: '2024/245 E.' })
+    db.createCalendarEvent({ title: 'Cevap Süresi', event_type: 'SURELI_IS', start_date: '2026-12-20', file_no: '2024/245 E.' })
+    db.close()
+    const reopened = new Database(dbPath)
+    assert.equal(reopened.getAllCalendarEvents().length, 2)
+    reopened.close()
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+function setupInstallmentFee(db: Database) {
+  const client = db.createClient({ name: 'Taksit Müvekkil' })
+  return db.createFeeWithInstallments(
+    { client_id: client.id, description: 'Vekalet', total_amount: 10000, date: '2026-12-01' },
+    [
+      { installment_no: 1, amount: 5000, due_date: '2026-12-01' },
+      { installment_no: 2, amount: 5000, due_date: '2027-01-01' }
+    ]
+  )
+}
+
+test('an installment cannot be collected twice', () => {
+  const { db, dir } = createTempDb()
+  try {
+    const { fee, installments } = setupInstallmentFee(db)
+    db.payInstallment(installments[0].id, { amount: 5000, payment_date: '2026-12-02', payment_method: 'HAVALE' })
+    assert.throws(() =>
+      db.payInstallment(installments[0].id, { amount: 5000, payment_date: '2026-12-03', payment_method: 'HAVALE' })
+    )
+    assert.equal(db.getFeeById(fee.id)?.collected_amount, 5000)
+  } finally {
+    db.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('partial installment payments accumulate and deleting one recomputes the rest', () => {
+  const { db, dir } = createTempDb()
+  try {
+    const { fee, installments } = setupInstallmentFee(db)
+    const first = db.payInstallment(installments[0].id, { amount: 2000, payment_date: '2026-12-02', payment_method: 'NAKIT' })
+    assert.equal(first.installment.status, 'BEKLIYOR')
+    assert.equal(first.installment.paid_amount, 2000)
+
+    // Overpaying the remaining 3000 is rejected
+    assert.throws(() =>
+      db.payInstallment(installments[0].id, { amount: 3500, payment_date: '2026-12-03', payment_method: 'NAKIT' })
+    )
+
+    const second = db.payInstallment(installments[0].id, { amount: 3000, payment_date: '2026-12-04', payment_method: 'NAKIT' })
+    assert.equal(second.installment.status, 'ODENDI')
+    assert.equal(second.installment.paid_amount, 5000)
+
+    db.deleteFeePayment(second.payment.id)
+    const inst = db.getInstallmentsByFeeId(fee.id)[0]
+    assert.equal(inst.status, 'BEKLIYOR')
+    assert.equal(inst.paid_amount, 2000)
+    assert.equal(inst.payment_date, '2026-12-02')
+    assert.equal(db.getFeeById(fee.id)?.collected_amount, 2000)
+  } finally {
+    db.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('zero, negative and non-numeric amounts are rejected', () => {
+  const { db, dir } = createTempDb()
+  try {
+    const { fee, installments } = setupInstallmentFee(db)
+    assert.throws(() => db.payInstallment(installments[1].id, { amount: 0, payment_date: '2026-12-02', payment_method: 'HAVALE' }))
+    assert.throws(() => db.createFeePayment({ fee_id: fee.id, amount: -50, payment_date: '2026-12-02', payment_method: 'HAVALE' }))
+    assert.throws(() => db.createFeePayment({ fee_id: fee.id, amount: Number('abc'), payment_date: '2026-12-02', payment_method: 'HAVALE' }))
+    assert.throws(() => db.createFee({ client_id: fee.client_id, description: 'x', total_amount: -1, date: '2026-12-01' }))
+    assert.throws(() => db.createOfficeExpense({ category: 'KIRA', description: 'x', amount: -10, date: '2026-12-01' } as any))
+    // Amounts are stored rounded to kuruş
+    const p = db.createFeePayment({ fee_id: fee.id, amount: 0.1 + 0.2, payment_date: '2026-12-02', payment_method: 'HAVALE' })
+    assert.equal(p.amount, 0.3)
+  } finally {
+    db.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
