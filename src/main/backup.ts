@@ -73,10 +73,14 @@ export class BackupManager {
       let backupFileName = `lexledger_backup_${timestamp}.db`
       let backupFilePath = join(this.backupDir, backupFileName)
 
-      // Use better-sqlite3 online backup or fallback to copyFileSync
+      // Online snapshot. Backups are always written as plain SQLite (decrypted from the
+      // at-rest key if needed) so they stay restorable on any machine; use the recovery
+      // passphrase option to encrypt them.
       try {
-        await this.db.getSqlite().backup(backupFilePath)
-      } catch {
+        await this.db.exportPlainCopy(backupFilePath)
+      } catch (err) {
+        // A raw file copy would be encrypted with the machine-bound key: never fall back to it.
+        if (this.db.isEncrypted) throw err
         fs.copyFileSync(sourceDbPath, backupFilePath)
       }
 
@@ -276,8 +280,9 @@ export class BackupManager {
   private async createPreRestoreSnapshot(targetDbPath: string): Promise<void> {
     const plainPath = join(this.backupDir, `${PRE_RESTORE_PREFIX}${Date.now()}.db`)
     try {
-      await this.db.getSqlite().backup(plainPath)
-    } catch {
+      await this.db.exportPlainCopy(plainPath)
+    } catch (err) {
+      if (this.db.isEncrypted) throw err
       fs.copyFileSync(targetDbPath, plainPath)
     }
 

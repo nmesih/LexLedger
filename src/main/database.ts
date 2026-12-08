@@ -1,6 +1,14 @@
-import DatabaseConstructor, { Database as BetterSqlite3Database } from 'better-sqlite3'
+import DatabaseConstructor, { Database as BetterSqlite3Database } from 'better-sqlite3-multiple-ciphers'
 import { dirname } from 'path'
 import fs from 'fs'
+import {
+  cleanupMigrationLeftovers,
+  dbFileState,
+  DatabaseKeyError,
+  migratePlaintextToEncrypted,
+  openEncrypted,
+  writePlainCopy
+} from './encryption'
 
 export interface Client {
   id: number
@@ -314,22 +322,62 @@ export function localTodayYmd(now: Date = new Date()): string {
 
 const AMOUNT_EPSILON = 0.005
 
+export interface DatabaseOptions {
+  /** 64-char hex key. When set the file is encrypted at rest (plaintext files are migrated). */
+  encryptionKey?: string | null
+}
+
 export class Database {
   private db: BetterSqlite3Database
   public readonly dbPath: string
+  private readonly encryptionKey: string | null
 
-  constructor(dbPath: string) {
+  constructor(dbPath: string, options: DatabaseOptions = {}) {
     this.dbPath = dbPath
+    this.encryptionKey = options.encryptionKey ?? null
     const dir = dirname(dbPath)
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true })
     }
 
-    this.db = new DatabaseConstructor(dbPath)
+    const state = dbFileState(dbPath)
+    if (this.encryptionKey) {
+      if (state === 'plaintext') {
+        migratePlaintextToEncrypted(dbPath, this.encryptionKey)
+      }
+      this.db = this.openEncryptedOrCreate(dbPath, this.encryptionKey, state === 'missing')
+      cleanupMigrationLeftovers(dbPath)
+    } else {
+      if (state === 'encrypted') {
+        throw new DatabaseKeyError(
+          'Veritabanı şifreli ancak anahtar sağlanamadı. İşletim sistemi anahtar zincirine erişilemiyor olabilir.'
+        )
+      }
+      this.db = new DatabaseConstructor(dbPath)
+    }
+
     this.db.pragma('journal_mode = WAL')
     this.db.pragma('foreign_keys = ON')
 
     this.initTables()
+  }
+
+  private openEncryptedOrCreate(dbPath: string, key: string, isNew: boolean): BetterSqlite3Database {
+    if (!isNew) return openEncrypted(dbPath, key)
+    // Brand-new database: create it already encrypted.
+    const db = new DatabaseConstructor(dbPath)
+    db.pragma("cipher='sqlcipher'")
+    db.pragma(`key="x'${key}'"`)
+    return db
+  }
+
+  public get isEncrypted(): boolean {
+    return this.encryptionKey !== null
+  }
+
+  /** Writes a plain, portable SQLite snapshot (decrypted if this database is encrypted). */
+  public async exportPlainCopy(destPath: string): Promise<void> {
+    await writePlainCopy(this.db, this.encryptionKey, destPath)
   }
 
   private initTables(): void {

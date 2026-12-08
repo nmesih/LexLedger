@@ -29,11 +29,6 @@ jobs:
       - name: Run TypeScript Typecheck
         run: npm run typecheck
 
-      # postinstall compiles better-sqlite3 for Electron's ABI; unit tests run
-      # on plain Node, so rebuild it for Node first (otherwise: SIGSEGV).
-      - name: Rebuild better-sqlite3 for Node
-        run: npm rebuild better-sqlite3
-
       - name: Run Unit Tests
         run: npm test
 
