@@ -27,7 +27,9 @@ import {
 import StatCard from '../components/ui/StatCard'
 import Header from '../components/layout/Header'
 import { MonthlyStats, MonthlyChartData, RecentActivityItem } from '../types'
-import { formatTrDate } from '../utils/date'
+import { formatTrDate, getTodayYmd } from '../utils/date'
+import { buildReceivablesAging, ReceivablesAging } from '../utils/receivablesAging'
+import { useNavigate } from 'react-router-dom'
 
 const MONTH_NAMES = [
   'Ocak',
@@ -60,6 +62,9 @@ export const Dashboard: React.FC = () => {
   const [chartData, setChartData] = useState<MonthlyChartData[]>([])
   const [recentActivities, setRecentActivities] = useState<RecentActivityItem[]>([])
 
+  const [aging, setAging] = useState<ReceivablesAging | null>(null)
+  const navigate = useNavigate()
+
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -68,11 +73,12 @@ export const Dashboard: React.FC = () => {
       setLoading(true)
       setError(null)
 
-      const [monthlyStatsRes, receivablesRes, chartRes, activityRes] = await Promise.all([
+      const [monthlyStatsRes, receivablesRes, chartRes, activityRes, overdueRes] = await Promise.all([
         window.api.dashboard.getMonthlyStats(selectedYear, selectedMonth),
         window.api.dashboard.getTotalReceivables(),
         window.api.dashboard.getLast6MonthsStats(),
-        window.api.dashboard.getRecentActivity()
+        window.api.dashboard.getRecentActivity(),
+        window.api.feeInstallments.getOverdue(getTodayYmd())
       ])
 
       setStats(monthlyStatsRes)
@@ -81,6 +87,7 @@ export const Dashboard: React.FC = () => {
       )
       setChartData(chartRes || [])
       setRecentActivities(activityRes || [])
+      setAging(buildReceivablesAging(getTodayYmd(), overdueRes || []))
     } catch (err: any) {
       console.error('Dashboard data load error:', err)
       setError(err?.message || 'Dashboard verileri yüklenirken bir hata oluştu.')
@@ -253,6 +260,70 @@ export const Dashboard: React.FC = () => {
               onToggleMask={() => setIsMasked((prev) => !prev)}
             />
           </div>
+
+          {/* Receivables aging */}
+          {aging && aging.total > 0 && (
+            <div className="bg-white rounded-xl border border-slate-200/90 p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-800 tracking-tight">
+                    Alacak Yaşlandırma
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Vadesi geçmiş taksit bakiyeleri, gecikme süresine göre
+                  </p>
+                </div>
+                <span className="text-sm font-bold text-rose-700">
+                  {isMasked ? '₺•••••' : formatCurrency(aging.total)}
+                </span>
+              </div>
+              <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100 mb-4">
+                {aging.buckets.map((b, i) =>
+                  b.amount > 0 ? (
+                    <div
+                      key={b.key}
+                      title={b.label}
+                      style={{ width: `${(b.amount / aging.total) * 100}%` }}
+                      className={['bg-amber-300', 'bg-amber-500', 'bg-orange-600', 'bg-rose-700'][i]}
+                    />
+                  ) : null
+                )}
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+                {aging.buckets.map((b, i) => (
+                  <div key={b.key} className="rounded-lg border border-slate-200 p-3">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                      <span
+                        className={`w-2.5 h-2.5 rounded-sm ${['bg-amber-300', 'bg-amber-500', 'bg-orange-600', 'bg-rose-700'][i]}`}
+                      />
+                      {b.label}
+                    </div>
+                    <div className="mt-1 text-sm font-bold text-slate-800">
+                      {isMasked ? '₺•••••' : formatCurrency(b.amount)}
+                    </div>
+                    <div className="text-[11px] text-slate-400">{b.count} taksit</div>
+                  </div>
+                ))}
+              </div>
+              <div className="divide-y divide-slate-100">
+                {aging.clients.slice(0, 5).map((c) => (
+                  <button
+                    key={c.clientId}
+                    onClick={() => navigate(`/clients/${c.clientId}`)}
+                    className="flex w-full items-center justify-between py-2 text-left text-sm hover:bg-slate-50 px-1 rounded"
+                  >
+                    <span className="font-medium text-slate-700">{c.clientName}</span>
+                    <span className="flex items-center gap-3">
+                      <span className="text-xs text-slate-400">en eski {c.oldestDays} gün</span>
+                      <span className="font-semibold text-slate-800">
+                        {isMasked ? '₺•••••' : formatCurrency(c.amount)}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Middle: Line/Area chart */}
           <div className="bg-white rounded-xl border border-slate-200/90 p-6 shadow-sm">
