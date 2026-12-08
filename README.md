@@ -27,9 +27,9 @@
 - **Finance:** fee agreements, instalment payments with receipt notes, expense tracking, PDF reports.
 - **Privacy mode:** one click masks every monetary total on screen, for when a client or guest is in the room.
 - **Hearing-minutes radar:** paste a hearing record and it extracts the next hearing and the statutory deadlines (weekend-shifting calculation under Turkish civil procedure). The text is processed in memory only and never written to disk.
-- **Safety:** automatic local backup on every launch, with encrypted backup and restore.
+- **Safety:** the database is encrypted at rest (SQLCipher; the key is held by the OS keystore), plus automatic local backup on every launch, with optional passphrase-encrypted backups and restore.
 
-**Stack:** Electron, React 18, TypeScript, Tailwind CSS, better-sqlite3, Recharts, jsPDF. Unit tests run in CI.
+**Stack:** Electron, React 18, TypeScript, Tailwind CSS, better-sqlite3-multiple-ciphers (SQLCipher), Recharts, jsPDF. Unit tests run in CI.
 
 **Run from source** (Node.js 22+ required):
 
@@ -120,7 +120,7 @@ Tüm verileriniz **kendi bilgisayarınızda yerel olarak (SQLite)** saklanır. H
 ## 🔒 Güvenlik ve Gizlilik Garantisi
 
 * **Sıfır Bulut Bağımlılığı:** Verileriniz asla internete veya harici sunuculara yüklenmez.
-* **Yerel Veritabanı:** Tüm veriler kullanıcının bilgisayarında `better-sqlite3` dosyasında saklanır.
+* **Yerel Veritabanı:** Tüm veriler kullanıcının bilgisayarında, diskte şifreli (SQLCipher) bir SQLite dosyasında saklanır; şifreleme anahtarı işletim sisteminin anahtar zincirinde tutulur.
 * **Otomatik Yedekleme:** Uygulama her açıldığında veritabanının otomatik yerel yedeğini oluşturur.
 
 ---
@@ -161,7 +161,7 @@ npm run build:win
 ### Kullanılan Teknolojiler
 * **Masaüstü Çatısı:** Electron 44 + Electron Vite
 * **Arayüz:** React 18, TypeScript, Tailwind CSS
-* **Veritabanı:** better-sqlite3
+* **Veritabanı:** better-sqlite3-multiple-ciphers (SQLCipher uyumlu)
 * **İkonlar & Grafikler:** Lucide React, Recharts
 * **Raporlama:** jsPDF + jsPDF-AutoTable
 

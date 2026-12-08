@@ -2,6 +2,11 @@ import { app, shell, BrowserWindow, ipcMain, dialog, safeStorage, powerMonitor }
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { Database } from './database'
+import {
+  createWrappedFileKeyStore,
+  loadOrCreateDatabaseKey,
+  type KeyProtector
+} from './encryption'
 import { BackupManager } from './backup'
 import { AuthManager } from './auth'
 import { canRendererReadSetting, canRendererWriteSetting, filterRendererSettings } from './settingsPolicy'
@@ -85,12 +90,34 @@ app.whenReady().then(() => {
   // Initialize database & auth manager
   const userDataPath = app.getPath('userData')
   const dbPath = join(userDataPath, 'lexledger.db')
-  db = new Database(dbPath)
-  authManager = new AuthManager(db, {
+  const keyProtector: KeyProtector = {
     isAvailable: () => safeStorage.isEncryptionAvailable(),
     encrypt: (plain: string) => safeStorage.encryptString(plain).toString('base64'),
     decrypt: (encoded: string) => safeStorage.decryptString(Buffer.from(encoded, 'base64'))
-  })
+  }
+
+  try {
+    // Encrypts the database at rest (existing plaintext files are migrated on first run).
+    // Without an OS keystore the app keeps working unencrypted instead of storing a key in plain text.
+    // Key custody: Electron safeStorage (macOS Keychain / Windows DPAPI) wraps the key file.
+    const encryptionKey = loadOrCreateDatabaseKey([
+      createWrappedFileKeyStore(join(userDataPath, 'lexledger.key'), keyProtector)
+    ])
+    if (!encryptionKey) {
+      console.warn('OS keystore unavailable: database is NOT encrypted at rest.')
+    }
+    db = new Database(dbPath, { encryptionKey })
+  } catch (err) {
+    console.error('Database startup failed:', err)
+    dialog.showErrorBox(
+      'LexLedger başlatılamadı',
+      (err instanceof Error ? err.message : String(err)) +
+        '\n\nVerileriniz silinmedi. Yedek klasörünüzdeki son yedekten geri yükleyebilirsiniz.'
+    )
+    app.exit(1)
+    return
+  }
+  authManager = new AuthManager(db, keyProtector)
   backupManager = new BackupManager(db, userDataPath, authManager)
 
   // Perform startup backup
