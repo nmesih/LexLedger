@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom'
 import {
   Scale,
   LayoutDashboard,
+  Sun,
   Users,
   Briefcase,
   Coins,
@@ -79,7 +80,8 @@ export const Sidebar: React.FC = () => {
   }, [])
 
   const navItems = [
-    { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/', label: 'Bugün', icon: Sun },
+    { to: '/dashboard', label: 'Mali Durum', icon: LayoutDashboard },
     { to: '/clients', label: 'Müvekkiller', icon: Users },
     { to: '/cases', label: 'Davalar', icon: Briefcase },
     { to: '/fees', label: 'Ücretler & Ödemeler', icon: Coins },
