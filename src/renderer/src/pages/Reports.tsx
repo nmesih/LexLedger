@@ -94,7 +94,7 @@ export const Reports: React.FC = () => {
   const handleExportPDF = async (): Promise<void> => {
     try {
       setIsExporting(true)
-      let officeName = 'Alan & Alan Hukuk Bürosu'
+      let officeName = 'Hukuk Bürosu'
       try {
         const saved = await window.api.settings.get('office_name')
         if (typeof saved === 'string' && saved.trim()) {

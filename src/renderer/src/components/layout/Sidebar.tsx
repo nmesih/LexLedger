@@ -17,7 +17,7 @@ import {
 export const Sidebar: React.FC = () => {
   const [currentTime, setCurrentTime] = useState<string>('')
   const [currentDate, setCurrentDate] = useState<string>('')
-  const [officeName, setOfficeName] = useState<string>('Alan & Alan Hukuk Bürosu')
+  const [officeName, setOfficeName] = useState<string>('Hukuk Bürosu')
   const [isPinEnabled, setIsPinEnabled] = useState<boolean>(false)
 
   useEffect(() => {

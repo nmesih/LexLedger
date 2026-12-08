@@ -17,6 +17,33 @@
 
 ---
 
+## 🇬🇧 English summary
+
+**LexLedger** is an offline-first desktop app for law firms (macOS and Windows). It keeps clients, case files, hearing calendars and fee/expense accounting in one place, and **all data stays on your own machine** in a local SQLite database: no cloud, no third-party servers.
+
+**Highlights**
+- **Hearing calendar:** bulk-imports `.ics` files exported from UYAP (the Turkish national judiciary portal), skips duplicates, lists upcoming hearings in order.
+- **Clients and case files:** client cards, court and case numbers, case stage tracking, per-client balance at a glance.
+- **Finance:** fee agreements, instalment payments with receipt notes, expense tracking, PDF reports.
+- **Privacy mode:** one click masks every monetary total on screen, for when a client or guest is in the room.
+- **Hearing-minutes radar:** paste a hearing record and it extracts the next hearing and the statutory deadlines (weekend-shifting calculation under Turkish civil procedure). The text is processed in memory only and never written to disk.
+- **Safety:** automatic local backup on every launch, with encrypted backup and restore.
+
+**Stack:** Electron, React 18, TypeScript, Tailwind CSS, better-sqlite3, Recharts, jsPDF. Unit tests run in CI.
+
+**Run from source** (Node.js 22+ required):
+
+```bash
+git clone https://github.com/nmesih/LexLedger.git
+cd LexLedger
+npm install
+npm run dev
+```
+
+The app interface and the rest of this README are in Turkish. ⬇️ *Türkçe dokümantasyon aşağıdadır.*
+
+---
+
 ## 📌 Genel Bakış
 
 **LexLedger**, hukuk bürolarının müvekkil ilişkilerini, dava dosyalarını, duruşma takvimlerini ve finansal akışlarını (vekalet ücretleri, tahsilatlar, masraflar) tek bir modern arayüzden kolayca yönetmelerini sağlayan masaüstü uygulamasıdır.
@@ -52,7 +79,7 @@ Tüm verileriniz **kendi bilgisayarınızda yerel olarak (SQLite)** saklanır. H
 * Tam Türkçe karakter desteği ve yüksek çözünürlüklü şık tasarım.
 
 ### ⚙️ 6. Kişiselleştirilebilir Büro Profili
-* Ayarlar sayfasından büronuzun adını (`Örn: Alan&Alan Hukuk Bürosu`) özelleştirin; tüm menülerde ve resmi raporlarda kendi unvanınız yer alsın.
+* Ayarlar sayfasından büronuzun adını (`Örn: Adınız Hukuk Bürosu`) özelleştirin; tüm menülerde ve resmi raporlarda kendi unvanınız yer alsın.
 
 ### 🧠 7. Zabıt & Süre Radarı (HMK Duruşma Analizi)
 * Duruşma zaptı metnini yapıştırarak sonraki duruşma ve kesin süreleri (hafta sonu kaydırmalı HMK hesabı ile) tek tıkla takvime işleme.
@@ -91,7 +118,7 @@ Tüm verileriniz **kendi bilgisayarınızda yerel olarak (SQLite)** saklanır. H
 Projeyi kendi bilgisayarınızda geliştirmek veya kaynak koddan çalıştırmak için:
 
 ### Gereksinimler
-* [Node.js](https://nodejs.org/) (v20 veya üzeri)
+* [Node.js](https://nodejs.org/) (v22 veya üzeri)
 * `npm`
 
 ### Kurulum ve Çalıştırma

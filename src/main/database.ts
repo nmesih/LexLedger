@@ -430,7 +430,7 @@ export class Database {
         value TEXT NOT NULL
       );
 
-      INSERT OR IGNORE INTO settings (key, value) VALUES ('office_name', 'Alan & Alan Hukuk Bürosu');
+      INSERT OR IGNORE INTO settings (key, value) VALUES ('office_name', 'Hukuk Bürosu');
 
       CREATE INDEX IF NOT EXISTS idx_cases_client_id ON cases(client_id);
       CREATE INDEX IF NOT EXISTS idx_fees_client_id ON fees(client_id);

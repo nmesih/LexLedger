@@ -12,7 +12,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock, officeName }) 
   const [isVerifying, setIsVerifying] = useState<boolean>(false)
   const [isShaking, setIsShaking] = useState<boolean>(false)
   const [lockoutSeconds, setLockoutSeconds] = useState<number>(0)
-  const [brandTitle, setBrandTitle] = useState<string>(officeName || 'Alan & Alan Hukuk Bürosu')
+  const [brandTitle, setBrandTitle] = useState<string>(officeName || 'Hukuk Bürosu')
 
   // Load office name if not provided
   useEffect(() => {
