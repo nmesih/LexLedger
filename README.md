@@ -22,9 +22,10 @@
 **LexLedger** is an offline-first desktop app for law firms (macOS and Windows). It keeps clients, case files, hearing calendars and fee/expense accounting in one place, and **all data stays on your own machine** in a local SQLite database: no cloud, no third-party servers.
 
 **Highlights**
+- **Today screen:** opens on a single daily timeline: today's hearings, deadlines and overdue instalments, with one-click "mark done" / "collect" and a 7-day outlook.
 - **Hearing calendar:** bulk-imports `.ics` files exported from UYAP (the Turkish national judiciary portal), skips duplicates, lists upcoming hearings in order.
 - **Clients and case files:** client cards, court and case numbers, case stage tracking, per-client balance at a glance.
-- **Finance:** fee agreements, instalment payments with receipt notes, expense tracking, PDF reports.
+- **Finance:** fee agreements, instalment payments with receipt notes (a payment entered without picking an instalment automatically reduces the oldest open ones), expense tracking, receivables aging (0–30 / 31–60 / 61–90 / 90+ days), per-client account statements with PDF export, PDF reports.
 - **Privacy mode:** one click masks every monetary total on screen, for when a client or guest is in the room.
 - **Hearing-minutes radar:** paste a hearing record and it extracts the next hearing and the statutory deadlines (weekend-shifting calculation under Turkish civil procedure). The text is processed in memory only and never written to disk.
 - **Safety:** the database is encrypted at rest (SQLCipher; the key is held by the OS keystore), plus automatic local backup on every launch, with optional passphrase-encrypted backups and restore.
@@ -66,6 +67,11 @@ Tüm verileriniz **kendi bilgisayarınızda yerel olarak (SQLite)** saklanır. H
 
 ## ✨ Temel Özellikler
 
+### 🌅 0. Bugün Ekranı
+* Uygulama **"Bugün"** ekranıyla açılır: günün duruşmaları, kesin süreler ve vadesi geçmiş taksitler tek bir zaman çizelgesinde toplanır.
+* Satırdan tek tıkla işi tamamlandı işaretleyebilir veya taksit için müvekkil sayfasına geçip tahsilat girebilirsiniz.
+* "Önümüzdeki 7 gün" kartı ve tek satırlık mali özet (tutarlar varsayılan olarak gizli) bulunur. Ayrıntılı finans görünümü **Mali Durum** sayfasındadır.
+
 ### 📅 1. UYAP Takvim Entegrasyonu ve Duruşma Takibi
 * **Tek Tıkla UYAP Aktarımı:** UYAP Portal'dan indirilen toplu `.ics` takvim dosyalarını saniyeler içinde içeri aktarır.
 * **Akıllı Mükerrer Kayıt Filtresi:** Aynı duruşma tekrar yüklendiğinde mükerrer kayıt oluşmasını engeller.
@@ -79,12 +85,14 @@ Tüm verileriniz **kendi bilgisayarınızda yerel olarak (SQLite)** saklanır. H
 
 ### 💰 3. Finans, Vekalet Ücreti ve Masraf Takibi
 * **Vekalet Ücreti Sözleşmeleri:** Dosya veya müvekkil bazlı ücret anlaşmaları.
-* **Parçalı / Taksitli Tahsilat:** Alınan ödemeleri makbuz veya dekont notlarıyla işleme, kalan bakiyeyi anlık hesaplama.
+* **Parçalı / Taksitli Tahsilat:** Alınan ödemeleri makbuz veya dekont notlarıyla işleme, kalan bakiyeyi anlık hesaplama. Taksit seçmeden girilen tahsilat, vadesi en eski açık taksitlerden otomatik düşülür; tahsilat silinirse geri alınır.
+* **Alacak Yaşlandırma:** Mali Durum sayfasında vadesi geçmiş bakiyeler 0–30 / 31–60 / 61–90 / 90+ gün dilimlerinde ve en çok borcu olan müvekkillerle gösterilir.
+* **Cari Hesap Ekstresi:** Müvekkil sayfasındaki "Cari Ekstre" sekmesinde ücretler ve büronun ödediği masraflar (borç) ile tahsilat ve iadeler (alacak) yürüyen bakiyeyle listelenir; tarih aralığı seçip PDF olarak dışa aktarabilirsiniz.
 * **Gider & Masraf Kayıtları:** Dava ve büro harcamalarını sınıflandırarak takip etme.
 
 ### 👁️ 4. Gizlilik & Maskeleme Modu (Privacy Mode)
 * Yanınızda bir müvekkil veya misafir varken finansal durumunuzun görünmesini istemediğiniz anlar için tasarlandı.
-* Dashboard, Ücretler ve Raporlar ekranlarındaki toplam tutarlar tek tıkla gizlenir (`•••••• ₺`). İstediğiniz zaman göz ikonuna tıklayarak görünür yapabilirsiniz.
+* Bugün, Mali Durum, Ücretler ve Raporlar ekranlarındaki toplam tutarlar tek tıkla gizlenir (`•••••• ₺`). İstediğiniz zaman göz ikonuna tıklayarak görünür yapabilirsiniz.
 
 ### 📄 5. Profesyonel PDF Raporlama
 * Büro finansal özetini, tahsilat oranlarını ve müvekkil bakiyelerini tek tıkla PDF olarak dışa aktarın.
@@ -105,9 +113,9 @@ Tüm verileriniz **kendi bilgisayarınızda yerel olarak (SQLite)** saklanır. H
 
 | Platform | Kurulum Dosyası | İndir |
 | :--- | :--- | :--- |
-| 🍏 **macOS (Apple Silicon)** | M1, M2, M3, M4 işlemcili Mac'ler | [LexLedger-1.0.0-arm64.dmg](https://github.com/nmesih/LexLedger/releases/latest/download/LexLedger-1.0.0-arm64.dmg) |
-| 🍏 **macOS (Intel)** | Intel işlemcili Mac'ler | [LexLedger-1.0.0.dmg](https://github.com/nmesih/LexLedger/releases/latest/download/LexLedger-1.0.0.dmg) |
-| 🪟 **Windows** | Windows 10 & 11 (64-bit) | [LexLedger.Setup.1.0.0.exe](https://github.com/nmesih/LexLedger/releases/latest/download/LexLedger.Setup.1.0.0.exe) |
+| 🍏 **macOS (Apple Silicon)** | M1, M2, M3, M4 işlemcili Mac'ler | [LexLedger-1.1.0-arm64.dmg](https://github.com/nmesih/LexLedger/releases/latest/download/LexLedger-1.1.0-arm64.dmg) |
+| 🍏 **macOS (Intel)** | Intel işlemcili Mac'ler | [LexLedger-1.1.0.dmg](https://github.com/nmesih/LexLedger/releases/latest/download/LexLedger-1.1.0.dmg) |
+| 🪟 **Windows** | Windows 10 & 11 (64-bit) | [LexLedger.Setup.1.1.0.exe](https://github.com/nmesih/LexLedger/releases/latest/download/LexLedger.Setup.1.1.0.exe) |
 
 > ℹ️ Tüm geçmiş ve güncel sürümler için [Releases](https://github.com/nmesih/LexLedger/releases) sayfasını ziyaret edebilirsiniz.
 
@@ -121,7 +129,9 @@ Tüm verileriniz **kendi bilgisayarınızda yerel olarak (SQLite)** saklanır. H
 
 * **Sıfır Bulut Bağımlılığı:** Verileriniz asla internete veya harici sunuculara yüklenmez.
 * **Yerel Veritabanı:** Tüm veriler kullanıcının bilgisayarında, diskte şifreli (SQLCipher) bir SQLite dosyasında saklanır; şifreleme anahtarı işletim sisteminin anahtar zincirinde tutulur.
-* **Otomatik Yedekleme:** Uygulama her açıldığında veritabanının otomatik yerel yedeğini oluşturur.
+* **Otomatik Yedekleme:** Uygulama her açıldığında veritabanının otomatik yerel yedeğini oluşturur; eski yedekler kademeli saklanır (son 30 gün için günlük, sonrası için aylık).
+* **PIN Koruması:** Yanlış PIN denemeleri kalıcı olarak sayılır ve kilitlenir (uygulama yeniden başlatılsa da sıfırlanmaz); ekran kilitlendiğinde veya bilgisayar uykuya geçtiğinde uygulama kilitlenir.
+* **Mevcut kullanıcılar için not (v1.1.0):** İlk açılışta eski veritabanı otomatik olarak şifrelenir. Bu işlem geri alınamaz; eski bir sürüme dönmek isterseniz önce Ayarlar > Sistem Yedekleme'den yedek alın.
 
 ---
 
