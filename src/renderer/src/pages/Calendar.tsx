@@ -41,60 +41,6 @@ export const getTodayYmd = (): string => {
 
 // Detect duplicates by business key (date + file_no OR date + time + court/title)
 // Always prioritizes keeping manual office entries (is_ics_import === 0)
-export const findDuplicateEventIds = (list: CalendarEvent[]): number[] => {
-  const idsToDelete: number[] = []
-  const seen = new Map<string, number>()
-
-  // Sort: manual events (is_ics_import === 0) first, then earlier IDs
-  const sorted = [...list].sort((a, b) => {
-    const aImport = a.is_ics_import ? 1 : 0
-    const bImport = b.is_ics_import ? 1 : 0
-    if (aImport !== bImport) {
-      return aImport - bImport // 0 comes before 1
-    }
-    return a.id - b.id
-  })
-
-  for (const ev of sorted) {
-    const keys: string[] = []
-    if (ev.ics_uid && ev.ics_uid.trim()) {
-      keys.push(`uid:${ev.ics_uid.trim()}`)
-    }
-    if (ev.file_no && ev.start_date && ev.title) {
-      keys.push(
-        `file:${ev.start_date}:${ev.file_no.trim().toLowerCase()}:${ev.title.trim().toLowerCase()}`
-      )
-    }
-    if (ev.start_date && ev.start_time && ev.court) {
-      keys.push(
-        `court:${ev.start_date}:${ev.start_time.trim()}:${ev.court.trim().toLowerCase()}:${ev.event_type}`
-      )
-    }
-    if (ev.start_date && ev.start_time && ev.title) {
-      keys.push(`title:${ev.start_date}:${ev.start_time.trim()}:${ev.title.trim().toLowerCase()}`)
-    }
-
-    if (keys.length === 0) continue
-
-    let isDuplicate = false
-    for (const k of keys) {
-      if (seen.has(k)) {
-        isDuplicate = true
-        break
-      }
-    }
-
-    if (isDuplicate) {
-      idsToDelete.push(ev.id)
-    } else {
-      for (const k of keys) {
-        seen.set(k, ev.id)
-      }
-    }
-  }
-  return idsToDelete
-}
-
 export const Calendar: React.FC = () => {
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [clients, setClients] = useState<Client[]>([])
@@ -151,29 +97,11 @@ export const Calendar: React.FC = () => {
   const handleManualDeduplicate = async (): Promise<void> => {
     try {
       setToastMessage(null)
-      let cleanedCount = 0
-
-      // 1. Try backend deduplicate IPC if available
-      try {
-        if (window.api.calendar.deduplicate) {
-          cleanedCount = await window.api.calendar.deduplicate()
-        }
-      } catch (ipcErr) {
-        console.warn('Backend deduplicate not ready in running process, using direct fallback:', ipcErr)
-      }
-
-      // 2. Direct client-side deduplication fallback (works 100% in running process)
-      const allEvents = await window.api.calendar.getAll()
-      const dupIds = findDuplicateEventIds(allEvents || [])
-      if (dupIds.length > 0) {
-        for (const id of dupIds) {
-          await window.api.calendar.delete(id)
-        }
-        cleanedCount += dupIds.length
-      }
+      // Backend takes a safety backup before removing anything
+      const cleanedCount = await window.api.calendar.deduplicate()
 
       if (cleanedCount > 0) {
-        setToastMessage(`✓ ${cleanedCount} adet mükerrer duruşma kaydı başarıyla temizlendi!`)
+        setToastMessage(`✓ ${cleanedCount} adet mükerrer duruşma kaydı temizlendi. İşlemden önce yedek alındı.`)
         setToastType('success')
         await loadData()
       } else {
@@ -191,18 +119,8 @@ export const Calendar: React.FC = () => {
   const loadData = useCallback(async () => {
     try {
       setLoading(true)
-      let rawEvents = await window.api.calendar.getAll()
+      const rawEvents = await window.api.calendar.getAll()
 
-      // Automatically clean up any existing duplicate entries on load
-      const dupIds = findDuplicateEventIds(rawEvents || [])
-      if (dupIds.length > 0) {
-        for (const id of dupIds) {
-          try {
-            await window.api.calendar.delete(id)
-          } catch {}
-        }
-        rawEvents = (rawEvents || []).filter((e) => !dupIds.includes(e.id))
-      }
 
       const [allClients, allCases] = await Promise.all([
         window.api.clients.getAll(),
