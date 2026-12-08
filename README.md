@@ -42,6 +42,18 @@ npm run dev
 
 The app interface and the rest of this README are in Turkish. ⬇️ *Türkçe dokümantasyon aşağıdadır.*
 
+## 📸 Screenshots / Ekran Görüntüleri
+
+*All data shown is fictional demo data. / Görüntülerdeki tüm veriler uydurma demo verisidir.*
+
+| Dashboard | Hearing calendar / Takvim |
+| :---: | :---: |
+| <img src="docs/screenshots/dashboard.png" alt="Dashboard" /> | <img src="docs/screenshots/calendar.png" alt="Hearing calendar" /> |
+
+<p align="center">
+  <img src="docs/screenshots/fees.png" width="80%" alt="Fees and payments" />
+</p>
+
 ---
 
 ## 📌 Genel Bakış
