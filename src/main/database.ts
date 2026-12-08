@@ -373,6 +373,8 @@ export class Database {
     this.db.pragma('foreign_keys = ON')
 
     this.initTables()
+    // Idempotent: brings installment balances in line with recorded payments.
+    this.reconcileAllFeeInstallments()
   }
 
   private openEncryptedOrCreate(dbPath: string, key: string, isNew: boolean): BetterSqlite3Database {
@@ -809,6 +811,7 @@ export class Database {
     )
 
     this.syncFeeCollectedAmount(data.fee_id)
+    this.syncFeeInstallments(data.fee_id)
     return this.db.prepare(`SELECT * FROM fee_payments WHERE id = ?`).get(Number(info.lastInsertRowid)) as FeePayment
   }
 
@@ -819,30 +822,78 @@ export class Database {
     if (row) {
       const transaction = this.db.transaction(() => {
         this.db.prepare(`DELETE FROM fee_payments WHERE id = ?`).run(id)
-        if (row.installment_id) {
-          this.syncInstallmentFromPayments(row.installment_id)
-        }
         this.syncFeeCollectedAmount(row.fee_id)
+        this.syncFeeInstallments(row.fee_id)
       })
       transaction()
     }
   }
 
-  /** Recomputes an installment's paid amount, status and last payment date from its payments. */
-  private syncInstallmentFromPayments(installmentId: number): void {
-    const inst = this.db
-      .prepare(`SELECT amount FROM fee_installments WHERE id = ?`)
-      .get(installmentId) as { amount: number } | undefined
-    if (!inst) return
-    const agg = this.db.prepare(`
-      SELECT COALESCE(SUM(amount), 0) as paid, MAX(payment_date) as last_date
-      FROM fee_payments WHERE installment_id = ?
-    `).get(installmentId) as { paid: number; last_date: string | null }
-    const paid = Math.round(agg.paid * 100) / 100
-    const status = paid > 0 && paid + AMOUNT_EPSILON >= inst.amount ? 'ODENDI' : 'BEKLIYOR'
-    this.db.prepare(`
+  /**
+   * Recomputes every installment of a fee from its payments. Payments linked to an
+   * installment count toward it first; payments entered without an installment are
+   * applied to the oldest open installments (by due date), so a lump-sum collection
+   * reduces the remaining installment balances.
+   */
+  private syncFeeInstallments(feeId: number): void {
+    const insts = this.db.prepare(`
+      SELECT id, amount FROM fee_installments
+      WHERE fee_id = ? ORDER BY due_date ASC, installment_no ASC, id ASC
+    `).all(feeId) as { id: number; amount: number }[]
+    if (insts.length === 0) return
+
+    const payments = this.db.prepare(`
+      SELECT installment_id, amount, payment_date FROM fee_payments WHERE fee_id = ?
+    `).all(feeId) as { installment_id: number | null; amount: number; payment_date: string }[]
+
+    const paid = new Map<number, number>(insts.map((i) => [i.id, 0]))
+    const lastDate = new Map<number, string>()
+    let pool = 0
+    let poolDate: string | null = null
+    const cents = (n: number): number => Math.round(n * 100) / 100
+
+    for (const p of payments) {
+      if (p.installment_id != null && paid.has(p.installment_id)) {
+        const inst = insts.find((i) => i.id === p.installment_id)!
+        const room = cents(inst.amount - paid.get(p.installment_id)!)
+        const take = Math.min(room, p.amount)
+        paid.set(p.installment_id, cents(paid.get(p.installment_id)! + take))
+        if (take > 0 && (!lastDate.get(p.installment_id) || p.payment_date > lastDate.get(p.installment_id)!)) {
+          lastDate.set(p.installment_id, p.payment_date)
+        }
+        pool = cents(pool + (p.amount - take))
+      } else {
+        pool = cents(pool + p.amount)
+      }
+      if (!poolDate || p.payment_date > poolDate) poolDate = p.payment_date
+    }
+
+    for (const i of insts) {
+      if (pool <= AMOUNT_EPSILON) break
+      const room = cents(i.amount - paid.get(i.id)!)
+      if (room <= 0) continue
+      const take = Math.min(room, pool)
+      paid.set(i.id, cents(paid.get(i.id)! + take))
+      pool = cents(pool - take)
+      if (poolDate && (!lastDate.get(i.id) || poolDate > lastDate.get(i.id)!)) lastDate.set(i.id, poolDate)
+    }
+
+    const update = this.db.prepare(`
       UPDATE fee_installments SET paid_amount = ?, status = ?, payment_date = ? WHERE id = ?
-    `).run(paid, status, paid > 0 ? agg.last_date : null, installmentId)
+    `)
+    for (const i of insts) {
+      const amt = paid.get(i.id)!
+      const done = amt > 0 && amt + AMOUNT_EPSILON >= i.amount
+      update.run(amt, done ? 'ODENDI' : 'BEKLIYOR', amt > 0 ? lastDate.get(i.id) ?? null : null, i.id)
+    }
+  }
+
+  private reconcileAllFeeInstallments(): void {
+    const ids = this.db.prepare(`SELECT DISTINCT fee_id FROM fee_installments`).all() as { fee_id: number }[]
+    const run = this.db.transaction(() => {
+      for (const { fee_id } of ids) this.syncFeeInstallments(fee_id)
+    })
+    run()
   }
 
   private syncFeeCollectedAmount(feeId: number): void {
@@ -991,6 +1042,7 @@ export class Database {
               item.notes || null
             )
           }
+          this.syncFeeInstallments(feeId)
         }
       }
     })
@@ -1037,8 +1089,8 @@ export class Database {
         paymentData.notes || `${inst.installment_no}. Taksit Tahsilatı`
       )
 
-      this.syncInstallmentFromPayments(installmentId)
       this.syncFeeCollectedAmount(inst.fee_id)
+      this.syncFeeInstallments(inst.fee_id)
       createdPayment = this.db.prepare(`SELECT * FROM fee_payments WHERE id = ?`).get(Number(info.lastInsertRowid)) as FeePayment
     })
 
