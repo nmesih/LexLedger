@@ -28,8 +28,8 @@ export const Settings: React.FC = () => {
   const [backups, setBackups] = useState<BackupItem[]>([])
   const [appVersion, setAppVersion] = useState<string>('1.0.0')
 
-  const [officeName, setOfficeName] = useState<string>('Alan & Alan Hukuk Bürosu')
-  const [officeNameInput, setOfficeNameInput] = useState<string>('Alan & Alan Hukuk Bürosu')
+  const [officeName, setOfficeName] = useState<string>('Hukuk Bürosu')
+  const [officeNameInput, setOfficeNameInput] = useState<string>('Hukuk Bürosu')
   const [isEditingOfficeName, setIsEditingOfficeName] = useState<boolean>(false)
   const [savingOfficeName, setSavingOfficeName] = useState<boolean>(false)
   const [officeNameStatusMessage, setOfficeNameStatusMessage] = useState<string | null>(null)
@@ -101,7 +101,7 @@ export const Settings: React.FC = () => {
       }
 
       // Office Name extraction
-      let currentOfficeName = 'Alan & Alan Hukuk Bürosu'
+      let currentOfficeName = 'Hukuk Bürosu'
       if (typeof officeSetting === 'string' && officeSetting.trim()) {
         currentOfficeName = officeSetting.trim()
       } else if (officeSetting && typeof officeSetting === 'object' && 'office_name' in officeSetting) {
@@ -125,7 +125,7 @@ export const Settings: React.FC = () => {
     try {
       setSavingOfficeName(true)
       setOfficeNameStatusMessage(null)
-      const cleanName = officeNameInput.trim() || 'Alan & Alan Hukuk Bürosu'
+      const cleanName = officeNameInput.trim() || 'Hukuk Bürosu'
       await window.api.settings.set('office_name', cleanName)
       setOfficeName(cleanName)
       setOfficeNameInput(cleanName)
@@ -818,7 +818,7 @@ export const Settings: React.FC = () => {
                   type="text"
                   value={officeNameInput}
                   onChange={(e) => setOfficeNameInput(e.target.value)}
-                  placeholder="Örn: Alan & Alan Hukuk Bürosu"
+                  placeholder="Örn: Adınız Hukuk Bürosu"
                   className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#C9A84C]/50 focus:border-[#C9A84C]"
                   autoFocus
                   onKeyDown={(e) => {
