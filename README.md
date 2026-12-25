@@ -92,7 +92,7 @@ Tüm verileriniz **kendi bilgisayarınızda yerel olarak (SQLite)** saklanır. H
 
 ### 👁️ 4. Gizlilik & Maskeleme Modu (Privacy Mode)
 * Yanınızda bir müvekkil veya misafir varken finansal durumunuzun görünmesini istemediğiniz anlar için tasarlandı.
-* Bugün, Mali Durum, Ücretler ve Raporlar ekranlarındaki toplam tutarlar tek tıkla gizlenir (`•••••• ₺`). İstediğiniz zaman göz ikonuna tıklayarak görünür yapabilirsiniz.
+* Bugün, Mali Durum, Müvekkil, Ücretler, Ofis Giderleri ve Raporlar ekranlarındaki tutarlar tek tıkla gizlenir (`•••••• ₺`). Seçiminiz tüm ekranlarda geçerlidir ve uygulama yeniden açıldığında hatırlanır. Ödeme ve ücret giriş pencereleri gerçek tutarları gösterir.
 
 ### 📄 5. Profesyonel PDF Raporlama
 * Büro finansal özetini, tahsilat oranlarını ve müvekkil bakiyelerini tek tıkla PDF olarak dışa aktarın.
@@ -129,7 +129,7 @@ Tüm verileriniz **kendi bilgisayarınızda yerel olarak (SQLite)** saklanır. H
 
 * **Sıfır Bulut Bağımlılığı:** Verileriniz asla internete veya harici sunuculara yüklenmez.
 * **Yerel Veritabanı:** Tüm veriler kullanıcının bilgisayarında, diskte şifreli (SQLCipher) bir SQLite dosyasında saklanır; şifreleme anahtarı işletim sisteminin anahtar zincirinde tutulur.
-* **Otomatik Yedekleme:** Uygulama her açıldığında veritabanının otomatik yerel yedeğini oluşturur; eski yedekler kademeli saklanır (son 30 gün için günlük, sonrası için aylık).
+* **Otomatik Yedekleme:** Uygulama her açıldığında veritabanının otomatik yerel yedeğini oluşturur; eski yedekler kademeli saklanır (son 30 gün için günlük, sonrası için aylık). Yedek dosyaları varsayılan olarak şifresizdir; Ayarlar'dan kurtarma parolasıyla şifrelemeyi açabilirsiniz.
 * **PIN Koruması:** Yanlış PIN denemeleri kalıcı olarak sayılır ve kilitlenir (uygulama yeniden başlatılsa da sıfırlanmaz); ekran kilitlendiğinde veya bilgisayar uykuya geçtiğinde uygulama kilitlenir.
 * **Mevcut kullanıcılar için not (v1.1.0):** İlk açılışta eski veritabanı otomatik olarak şifrelenir. Bu işlem geri alınamaz; eski bir sürüme dönmek isterseniz önce Ayarlar > Sistem Yedekleme'den yedek alın.
 

@@ -29,7 +29,11 @@ import {
 import Modal from '../components/ui/Modal'
 import ClientStatementTab from '../components/client/ClientStatementTab'
 import Badge from '../components/ui/Badge'
+import PrivacyToggle from '../components/ui/PrivacyToggle'
 import { addMonthsSafe, getTodayYmd, isYmdBeforeToday, parseYmdLocal, toLocalYmd } from '../utils/date'
+import { emptyToNull } from '../utils/formValues'
+import { MASKED_AMOUNT } from '../utils/privacyMode'
+import { usePrivacyMode } from '../utils/usePrivacyMode'
 import {
   Client,
   Case,
@@ -45,7 +49,8 @@ export const ClientDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const clientId = Number(id)
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { isMasked } = usePrivacyMode()
 
   const [client, setClient] = useState<Client | null>(null)
   const [cases, setCases] = useState<Case[]>([])
@@ -151,6 +156,9 @@ export const ClientDetail: React.FC = () => {
     return (amount || 0).toLocaleString('tr-TR', { style: 'currency', currency: 'TRY' })
   }
 
+  // Lists respect privacy mode; payment and fee dialogs show real amounts because they are being edited
+  const money = (amount: number): string => (isMasked ? MASKED_AMOUNT : formatCurrency(amount))
+
   const loadClientDetails = useCallback(async () => {
     if (!clientId) return
     try {
@@ -234,10 +242,10 @@ export const ClientDetail: React.FC = () => {
       setModalError(null)
       await window.api.clients.update(clientId, {
         name: clientFormData.name.trim(),
-        tc_no: clientFormData.tc_no.trim() || undefined,
-        phone: clientFormData.phone.trim() || undefined,
-        email: clientFormData.email.trim() || undefined,
-        address: clientFormData.address.trim() || undefined
+        tc_no: emptyToNull(clientFormData.tc_no),
+        phone: emptyToNull(clientFormData.phone),
+        email: emptyToNull(clientFormData.email),
+        address: emptyToNull(clientFormData.address)
       })
       setIsEditClientModalOpen(false)
       await loadClientDetails()
@@ -295,10 +303,10 @@ export const ClientDetail: React.FC = () => {
         await window.api.cases.update(editingCase.id, {
           title: caseFormData.title.trim(),
           type: caseFormData.type,
-          court: caseFormData.court.trim() || undefined,
-          file_no: caseFormData.file_no.trim() || undefined,
+          court: emptyToNull(caseFormData.court),
+          file_no: emptyToNull(caseFormData.file_no),
           status: caseFormData.status,
-          description: caseFormData.description.trim() || undefined,
+          description: emptyToNull(caseFormData.description),
           opened_at: caseFormData.opened_at
         })
       } else {
@@ -596,6 +604,18 @@ export const ClientDetail: React.FC = () => {
     setIsPaymentModalOpen(true)
   }
 
+  // "Tahsil et" on the Today screen links here with ?tahsil=<installment id>
+  useEffect(() => {
+    const installmentId = Number(searchParams.get('tahsil'))
+    if (!installmentId || loading) return
+    for (const fee of fees) {
+      const inst = feeInstallmentsList[fee.id]?.find((i) => i.id === installmentId)
+      if (inst && inst.status !== 'ODENDI') handleOpenPayInstallment(fee, inst)
+    }
+    // One-shot: do not reopen the dialog on refresh or tab changes
+    setSearchParams({ tab: 'ucretler' }, { replace: true })
+  }, [searchParams, setSearchParams, loading, fees, feeInstallmentsList])
+
   const handleSavePayment = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
     if (!selectedFeeForPayment) return
@@ -858,13 +878,16 @@ export const ClientDetail: React.FC = () => {
           <span>Müvekkiller Listesi</span>
         </button>
 
-        <button
-          onClick={handleOpenEditClient}
-          className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-medium border border-slate-200 shadow-sm transition-colors"
-        >
-          <Edit2 className="w-4 h-4 text-[#C9A84C]" />
-          <span>Müvekkil Bilgilerini Düzenle</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <PrivacyToggle />
+          <button
+            onClick={handleOpenEditClient}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-medium border border-slate-200 shadow-sm transition-colors"
+          >
+            <Edit2 className="w-4 h-4 text-[#C9A84C]" />
+            <span>Müvekkil Bilgilerini Düzenle</span>
+          </button>
+        </div>
       </div>
 
       {/* 2. Client Profile Card */}
@@ -1175,14 +1198,14 @@ export const ClientDetail: React.FC = () => {
                         <div className="text-right">
                           <p className="text-[11px] uppercase font-semibold text-slate-400">Toplam</p>
                           <p className="text-sm font-bold text-slate-800">
-                            {formatCurrency(fee.total_amount)}
+                            {money(fee.total_amount)}
                           </p>
                         </div>
 
                         <div className="text-right">
                           <p className="text-[11px] uppercase font-semibold text-slate-400">Tahsil</p>
                           <p className="text-sm font-bold text-emerald-600">
-                            {formatCurrency(collected)}
+                            {money(collected)}
                           </p>
                         </div>
 
@@ -1193,7 +1216,7 @@ export const ClientDetail: React.FC = () => {
                               isPaid ? 'text-emerald-700' : 'text-rose-600'
                             }`}
                           >
-                            {formatCurrency(remaining)}
+                            {money(remaining)}
                           </p>
                         </div>
 
@@ -1278,7 +1301,7 @@ export const ClientDetail: React.FC = () => {
                                           })}
                                         </td>
                                         <td className="px-3.5 py-2.5 font-bold text-slate-800 font-mono">
-                                          {formatCurrency(inst.amount)}
+                                          {money(inst.amount)}
                                         </td>
                                         <td className="px-3.5 py-2.5">
                                           {isInstPaid ? (
@@ -1290,14 +1313,14 @@ export const ClientDetail: React.FC = () => {
                                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
                                               <AlertCircle className="w-3 h-3 text-rose-600" />
                                               {inst.paid_amount > 0
-                                                ? `Vadesi Geçti · ${formatCurrency(inst.paid_amount)} ödendi`
+                                                ? `Vadesi Geçti · ${money(inst.paid_amount)} ödendi`
                                                 : 'Vadesi Geçti'}
                                             </span>
                                           ) : (
                                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
                                               <Clock className="w-3 h-3 text-amber-600" />
                                               {inst.paid_amount > 0
-                                                ? `Kısmi: ${formatCurrency(inst.paid_amount)} ödendi`
+                                                ? `Kısmi: ${money(inst.paid_amount)} ödendi`
                                                 : 'Ödeme Bekleniyor'}
                                             </span>
                                           )}
@@ -1355,7 +1378,7 @@ export const ClientDetail: React.FC = () => {
                                   <div className="flex items-center gap-3">
                                     <Badge type={p.payment_method} size="sm" />
                                     <span className="font-semibold text-emerald-700">
-                                      +{formatCurrency(p.amount)}
+                                      +{money(p.amount)}
                                     </span>
                                     {p.notes && <span className="text-slate-500">({p.notes})</span>}
                                   </div>
@@ -1398,7 +1421,7 @@ export const ClientDetail: React.FC = () => {
             <div className="bg-white p-4 rounded-xl border border-slate-200/90 shadow-sm">
               <p className="text-xs uppercase font-semibold text-slate-500">Toplam Masraf</p>
               <h4 className="text-xl font-bold text-slate-900 mt-1">
-                {formatCurrency(totalExpenses)}
+                {money(totalExpenses)}
               </h4>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200/90 shadow-sm">
@@ -1406,13 +1429,13 @@ export const ClientDetail: React.FC = () => {
                 Tahsil Edilen / İade Alınan
               </p>
               <h4 className="text-xl font-bold text-emerald-600 mt-1">
-                {formatCurrency(reimbursedExpenses)}
+                {money(reimbursedExpenses)}
               </h4>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200/90 shadow-sm">
               <p className="text-xs uppercase font-semibold text-rose-600">Bekleyen Masraf Bakiyesi</p>
               <h4 className="text-xl font-bold text-rose-600 mt-1">
-                {formatCurrency(pendingExpenses)}
+                {money(pendingExpenses)}
               </h4>
             </div>
           </div>
@@ -1477,7 +1500,7 @@ export const ClientDetail: React.FC = () => {
                           <Badge type={exp.paid_by} size="sm" />
                         </td>
                         <td className="py-3 px-4 font-bold text-slate-800">
-                          {formatCurrency(exp.amount)}
+                          {money(exp.amount)}
                         </td>
                         <td className="py-3 px-4">
                           <button

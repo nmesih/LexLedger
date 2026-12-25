@@ -31,7 +31,7 @@ export interface AgendaItem {
   subtitle?: string
   tag: string
   amount?: number
-  /** In-app route to act on the item (installments open the client page). */
+  /** In-app route to act on the item (installments open their payment dialog). */
   href?: string
   /** Calendar event id, when the item can be marked done. */
   eventId?: number
@@ -154,7 +154,7 @@ export function buildTodayAgenda(input: {
         subtitle: i.case_title || i.fee_description,
         tag: 'Tahsilat',
         amount: round2(i.amount - (i.paid_amount || 0)),
-        href: `/clients/${i.client_id}`
+        href: `/clients/${i.client_id}?tab=ucretler&tahsil=${i.id}`
       }
     })
   }

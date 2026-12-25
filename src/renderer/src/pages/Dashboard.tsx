@@ -28,6 +28,8 @@ import StatCard from '../components/ui/StatCard'
 import Header from '../components/layout/Header'
 import { MonthlyStats, MonthlyChartData, RecentActivityItem } from '../types'
 import { formatTrDate, getTodayYmd } from '../utils/date'
+import { MASKED_AMOUNT, netResultDisplay } from '../utils/privacyMode'
+import { usePrivacyMode } from '../utils/usePrivacyMode'
 import { buildReceivablesAging, ReceivablesAging } from '../utils/receivablesAging'
 import { useNavigate } from 'react-router-dom'
 
@@ -50,7 +52,7 @@ export const Dashboard: React.FC = () => {
   const today = new Date()
   const [selectedMonth, setSelectedMonth] = useState<number>(today.getMonth() + 1)
   const [selectedYear, setSelectedYear] = useState<number>(today.getFullYear())
-  const [isMasked, setIsMasked] = useState<boolean>(true)
+  const { isMasked, toggleMask } = usePrivacyMode()
 
   const [stats, setStats] = useState<MonthlyStats>({
     totalCollected: 0,
@@ -138,7 +140,7 @@ export const Dashboard: React.FC = () => {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setIsMasked((prev) => !prev)}
+              onClick={toggleMask}
               title={isMasked ? 'Miktarları Göster' : 'Miktarları Gizle'}
               className="flex items-center gap-2 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 rounded-lg border border-slate-200 shadow-sm text-sm font-medium transition-colors cursor-pointer"
             >
@@ -230,7 +232,7 @@ export const Dashboard: React.FC = () => {
               icon={TrendingUp}
               color="green"
               isMasked={isMasked}
-              onToggleMask={() => setIsMasked((prev) => !prev)}
+              onToggleMask={toggleMask}
             />
             <StatCard
               title={`${MONTH_NAMES[selectedMonth - 1]} Gider`}
@@ -239,16 +241,18 @@ export const Dashboard: React.FC = () => {
               icon={TrendingDown}
               color="red"
               isMasked={isMasked}
-              onToggleMask={() => setIsMasked((prev) => !prev)}
+              onToggleMask={toggleMask}
             />
             <StatCard
               title={`${MONTH_NAMES[selectedMonth - 1]} Net Kâr`}
               value={stats.netProfit}
-              subtitle={stats.netProfit >= 0 ? 'Kârlı dönem' : 'Giderler tahsilatı aştı'}
+              {...netResultDisplay(stats.netProfit, isMasked, {
+                profit: 'Kârlı dönem',
+                loss: 'Giderler tahsilatı aştı'
+              })}
               icon={Scale}
-              color={stats.netProfit >= 0 ? 'gold' : 'red'}
               isMasked={isMasked}
-              onToggleMask={() => setIsMasked((prev) => !prev)}
+              onToggleMask={toggleMask}
             />
             <StatCard
               title="Toplam Alacak"
@@ -257,7 +261,7 @@ export const Dashboard: React.FC = () => {
               icon={Wallet}
               color="blue"
               isMasked={isMasked}
-              onToggleMask={() => setIsMasked((prev) => !prev)}
+              onToggleMask={toggleMask}
             />
           </div>
 
@@ -349,7 +353,11 @@ export const Dashboard: React.FC = () => {
             </div>
 
             <div className="h-72 w-full">
-              {chartData.length > 0 ? (
+              {isMasked ? (
+                <div className="h-full flex items-center justify-center text-sm text-slate-400">
+                  Miktarlar gizliyken grafik gösterilmez.
+                </div>
+              ) : chartData.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart
                     data={chartData}
@@ -459,7 +467,7 @@ export const Dashboard: React.FC = () => {
                           }`}
                         >
                           {activity.type === 'EXPENSE' ? '-' : '+'}
-                          {formatCurrency(Math.abs(activity.amount))}
+                          {isMasked ? MASKED_AMOUNT : formatCurrency(Math.abs(activity.amount))}
                         </div>
                       )}
                       <div className="text-[11px] text-slate-400 mt-0.5">

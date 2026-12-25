@@ -15,6 +15,7 @@ import {
 import Header from '../components/layout/Header'
 import type { CalendarEvent, MonthlyStats } from '../types'
 import { parseYmdLocal, toLocalYmd } from '../utils/date'
+import { usePrivacyMode } from '../utils/usePrivacyMode'
 import {
   buildTodayAgenda,
   greetingFor,
@@ -66,7 +67,7 @@ export const Today: React.FC = () => {
   const [installments, setInstallments] = useState<OverdueInstallment[]>([])
   const [stats, setStats] = useState<MonthlyStats | null>(null)
   const [receivables, setReceivables] = useState<number>(0)
-  const [isMasked, setIsMasked] = useState<boolean>(true)
+  const { isMasked, toggleMask } = usePrivacyMode()
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -172,7 +173,7 @@ export const Today: React.FC = () => {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setIsMasked((v) => !v)}
+              onClick={toggleMask}
               title={isMasked ? 'Miktarları Göster' : 'Miktarları Gizle'}
               className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
             >

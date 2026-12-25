@@ -1,11 +1,11 @@
 export interface Client {
   id: number
   name: string
-  tc_no?: string
-  phone?: string
-  email?: string
-  address?: string
-  notes?: string
+  tc_no?: string | null
+  phone?: string | null
+  email?: string | null
+  address?: string | null
+  notes?: string | null
   created_at: string
 }
 
