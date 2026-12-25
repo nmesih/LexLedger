@@ -129,7 +129,8 @@ Ay sonunda veya müvekkil bilgilendirmelerinde resmi ve kurumsal dökümler alab
 ## 8. Veri Güvenliği ve Yedekleme
 
 * **Verileriniz Yalnızca Sizin Bilgisayarınızda:** LexLedger'da açtığınız hiçbir dosya, girdiğiniz hiçbir müvekkil bilgisi veya para miktarı internete aktarılmaz.
-* **Otomatik Günlük Yedek:** Uygulamayı her gün ilk açtığınızda sistem arka planda veritabanınızın bir yedeğini alır. Bilgisayarınız çökse dahi yedek dosyalarınız güvendedir.
+* **Otomatik Günlük Yedek:** Uygulamayı her gün ilk açtığınızda sistem arka planda veritabanınızın bir yedeğini alır. Yedekler `Belgeler/LexLedger/backups` klasöründedir; bilgisayarınızın diski arızalanırsa bu klasör de kaybolabilir. Bu yüzden Ayarlar'dan harici bir disk veya bulut klasörü de seçin.
+* **Yedekler Varsayılan Olarak Şifresizdir:** Bulut klasörü seçecekseniz önce Ayarlar'daki **"Yedekleri AES-256 ile Şifrele"** seçeneğini açıp bir kurtarma parolası belirleyin. Parolayı kaybederseniz şifreli yedekler açılamaz.
 
 ---
 
@@ -139,7 +140,12 @@ Ay sonunda veya müvekkil bilgilendirmelerinde resmi ve kurumsal dökümler alab
 *Cevap:* Hayır. LexLedger tamamen çevrimdışı (offline) çalışır. Adliyede, duruşma salonunda veya internet olmayan yerlerde kesintisiz kullanabilirsiniz.
 
 **S: Yeni bir bilgisayara geçersem kayıtlarımı nasıl taşırım?**  
-*Cevap:* Bilgisayarınızdaki `lexledger.db` dosyasını yeni bilgisayarınıza kopyalamanız yeterlidir. Tüm müvekkilleriniz, davalarınız ve ödemeleriniz aynen açılır.
+*Cevap:* Yedek dosyası ile taşıyın:
+1. Eski bilgisayarda **Ayarlar > Şimdi Yedekle** butonuna basın.
+2. `Belgeler/LexLedger/backups` klasöründeki en yeni yedek dosyasını (`.db` veya `.db.enc`) yeni bilgisayara kopyalayın.
+3. Yeni bilgisayarda LexLedger'ı kurup **Ayarlar > Yedekten Geri Yükle** ile bu dosyayı seçin. Yedek şifreliyse kurtarma parolanızı girin.
+
+> ⚠️ Uygulamanın kendi `lexledger.db` dosyasını kopyalamayın. v1.1.0'dan itibaren bu dosya o bilgisayara özel bir anahtarla şifrelidir ve başka bir bilgisayarda açılmaz.
 
 **S: UYAP'tan takvim yüklerken daha önce elle eklediğim duruşmalar silinir mi?**  
 *Cevap:* Kesinlikle silinmez. LexLedger akıllı filtreleme sayesinde elle eklenen kayıtları korur, yalnızca UYAP dosyasındaki yeni duruşmaları sisteme işler.
