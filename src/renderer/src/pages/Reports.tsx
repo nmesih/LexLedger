@@ -24,6 +24,8 @@ import {
 import Header from '../components/layout/Header'
 import StatCard from '../components/ui/StatCard'
 import { YearlyReportData } from '../types'
+import { netResultDisplay } from '../utils/privacyMode'
+import { usePrivacyMode } from '../utils/usePrivacyMode'
 
 const MONTH_NAMES = [
   'Ocak',
@@ -47,7 +49,7 @@ export const Reports: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [isExporting, setIsExporting] = useState<boolean>(false)
-  const [isMasked, setIsMasked] = useState<boolean>(true)
+  const { isMasked, toggleMask } = usePrivacyMode()
 
   const loadYearlyReport = useCallback(async () => {
     try {
@@ -378,7 +380,7 @@ export const Reports: React.FC = () => {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setIsMasked((prev) => !prev)}
+              onClick={toggleMask}
               title={isMasked ? 'Miktarları Göster' : 'Miktarları Gizle'}
               className="flex items-center gap-2 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 rounded-lg border border-slate-200 shadow-sm text-sm font-medium transition-colors cursor-pointer"
             >
@@ -433,7 +435,7 @@ export const Reports: React.FC = () => {
           icon={TrendingUp}
           color="green"
           isMasked={isMasked}
-          onToggleMask={() => setIsMasked((prev) => !prev)}
+          onToggleMask={toggleMask}
         />
         <StatCard
           title={`${selectedYear} Toplam Ofis Gideri`}
@@ -442,16 +444,18 @@ export const Reports: React.FC = () => {
           icon={TrendingDown}
           color="red"
           isMasked={isMasked}
-          onToggleMask={() => setIsMasked((prev) => !prev)}
+          onToggleMask={toggleMask}
         />
         <StatCard
           title={`${selectedYear} Yıllık Net Kâr`}
           value={totalNetProfit}
-          subtitle={totalNetProfit >= 0 ? 'Dönem kârla tamamlandı' : 'Dönem zararla tamamlandı'}
+          {...netResultDisplay(totalNetProfit, isMasked, {
+            profit: 'Dönem kârla tamamlandı',
+            loss: 'Dönem zararla tamamlandı'
+          })}
           icon={Scale}
-          color={totalNetProfit >= 0 ? 'gold' : 'red'}
           isMasked={isMasked}
-          onToggleMask={() => setIsMasked((prev) => !prev)}
+          onToggleMask={toggleMask}
         />
       </div>
 
@@ -470,7 +474,11 @@ export const Reports: React.FC = () => {
         </div>
 
         <div className="h-80 w-full">
-          {reportData.length > 0 ? (
+          {isMasked ? (
+            <div className="h-full flex items-center justify-center text-sm text-slate-400">
+              Miktarlar gizliyken grafik gösterilmez.
+            </div>
+          ) : reportData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={reportData}
@@ -590,7 +598,7 @@ export const Reports: React.FC = () => {
                     </td>
                     <td
                       className={`py-3 px-6 text-right font-bold ${
-                        row.netProfit >= 0 ? 'text-slate-900' : 'text-rose-600'
+                        isMasked || row.netProfit >= 0 ? 'text-slate-900' : 'text-rose-600'
                       }`}
                     >
                       {isMasked ? '•••••• ₺' : formatCurrency(row.netProfit)}
@@ -609,7 +617,7 @@ export const Reports: React.FC = () => {
                   </td>
                   <td
                     className={`py-4 px-6 text-right ${
-                      totalNetProfit >= 0 ? 'text-slate-950' : 'text-rose-700'
+                      isMasked || totalNetProfit >= 0 ? 'text-slate-950' : 'text-rose-700'
                     }`}
                   >
                     {isMasked ? '•••••• ₺' : formatCurrency(totalNetProfit)}

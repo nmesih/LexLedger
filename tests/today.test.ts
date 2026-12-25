@@ -88,7 +88,7 @@ test('agenda orders overdue deadlines, then today deadlines, hearings by time, t
   assert.equal(last.kind, 'INSTALLMENT')
   assert.equal(last.tone, 'warning')
   assert.equal(last.whenLabel, '−12 g')
-  assert.equal(last.href, '/clients/7')
+  assert.equal(last.href, '/clients/7?tab=ucretler&tahsil=10')
   assert.equal(last.amount, 7000)
 })
 

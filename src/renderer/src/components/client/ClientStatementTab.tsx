@@ -3,6 +3,8 @@ import { FileDown, Loader2 } from 'lucide-react'
 import type { Fee, ClientExpense, FeePayment } from '../../types'
 import { buildClientStatement, StatementKind } from '../../utils/clientStatement'
 import { formatTrDate } from '../../utils/date'
+import { MASKED_AMOUNT } from '../../utils/privacyMode'
+import { usePrivacyMode } from '../../utils/usePrivacyMode'
 
 interface Props {
   clientId: number
@@ -11,7 +13,7 @@ interface Props {
   expenses: ClientExpense[]
 }
 
-const money = (v: number): string =>
+const formatCurrency = (v: number): string =>
   (v || 0).toLocaleString('tr-TR', { style: 'currency', currency: 'TRY' })
 
 const KIND_LABEL: Record<StatementKind, string> = {
@@ -28,6 +30,8 @@ const KIND_STYLE: Record<StatementKind, string> = {
 }
 
 export const ClientStatementTab: React.FC<Props> = ({ clientId, clientName, fees, expenses }) => {
+  const { isMasked } = usePrivacyMode()
+  const money = (v: number): string => (isMasked ? MASKED_AMOUNT : formatCurrency(v))
   const [payments, setPayments] = useState<FeePayment[]>([])
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -170,7 +174,7 @@ export const ClientStatementTab: React.FC<Props> = ({ clientId, clientName, fees
         </div>
         <div className="rounded-lg border border-[#C9A84C]/50 bg-[#C9A84C]/5 p-3">
           <div className="text-xs text-slate-500">Güncel bakiye (müvekkil borcu)</div>
-          <div className={`text-sm font-bold ${statement.balance > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+          <div className={`text-sm font-bold ${isMasked ? 'text-slate-500' : statement.balance > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
             {money(statement.balance)}
           </div>
         </div>

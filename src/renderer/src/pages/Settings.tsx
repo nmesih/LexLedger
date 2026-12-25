@@ -20,11 +20,15 @@ import {
   RotateCcw
 } from 'lucide-react'
 import Header from '../components/layout/Header'
+import Modal from '../components/ui/Modal'
 import { BackupItem, AuthSettings } from '../types'
 
 export const Settings: React.FC = () => {
   const [backupPath, setBackupPath] = useState<string>('')
   const [drivePath, setDrivePath] = useState<string>('')
+  const [savedDrivePath, setSavedDrivePath] = useState<string>('')
+  // Folder waiting for the user's decision about unencrypted copies
+  const [pendingDrivePath, setPendingDrivePath] = useState<string | null>(null)
   const [backups, setBackups] = useState<BackupItem[]>([])
   const [appVersion, setAppVersion] = useState<string>('1.0.0')
 
@@ -92,6 +96,7 @@ export const Settings: React.FC = () => {
       // Drive path extraction with safe type checking
       if (typeof driveSetting === 'string') {
         setDrivePath(driveSetting)
+        setSavedDrivePath(driveSetting)
       } else if (driveSetting && typeof driveSetting === 'object' && 'google_drive_path' in driveSetting) {
         setDrivePath(String((driveSetting as Record<string, any>)['google_drive_path'] || ''))
       }
@@ -148,24 +153,61 @@ export const Settings: React.FC = () => {
   const handleSelectDriveDirectory = async (): Promise<void> => {
     try {
       const selected = await window.api.backup.selectDirectory()
-      if (selected && typeof selected === 'string') {
-        setDrivePath(selected)
-        await window.api.settings.set('google_drive_path', selected)
-        // Automatically perform a sync backup to verify
-        const res = await window.api.backup.perform()
-        if (res?.success) {
-          setBackupStatusMessage('Google Drive klasörü başarıyla bağlandı ve ilk yedek kopyalandı!')
-          setBackupStatusType('success')
-          const updatedList = await window.api.backup.getList()
-          setBackups(updatedList || [])
-        } else {
-          setBackupStatusMessage('Klasör kaydedildi fakat yedekleme sırasında: ' + (res?.error || ''))
-          setBackupStatusType('error')
-        }
+      if (!selected || typeof selected !== 'string') return
+      if (authSettings.encryptBackups) {
+        await connectDriveFolder(selected)
+      } else {
+        setPendingDrivePath(selected)
       }
     } catch (err: any) {
       console.error('Select directory error:', err)
       setBackupStatusMessage('Klasör seçilirken bir hata oluştu: ' + (err?.message || ''))
+      setBackupStatusType('error')
+    }
+  }
+
+  const connectDriveFolder = async (folder: string): Promise<void> => {
+    try {
+      setPendingDrivePath(null)
+      setDrivePath(folder)
+      await window.api.settings.set('google_drive_path', folder)
+      setSavedDrivePath(folder)
+      // Automatically perform a sync backup to verify
+      const res = await window.api.backup.perform()
+      if (res?.success && res.googleDriveCopied) {
+        setBackupStatusMessage(
+          res.isEncrypted
+            ? 'Klasör bağlandı ve ilk şifreli yedek kopyalandı!'
+            : 'Klasör bağlandı ve ilk yedek şifresiz olarak kopyalandı.'
+        )
+        setBackupStatusType('success')
+      } else {
+        setBackupStatusMessage('Klasör kaydedildi fakat yedek oraya kopyalanamadı. ' + (res?.error || ''))
+        setBackupStatusType('error')
+      }
+      const updatedList = await window.api.backup.getList()
+      setBackups(updatedList || [])
+    } catch (err: any) {
+      console.error('Connect backup folder error:', err)
+      setBackupStatusMessage('Klasör bağlanırken bir hata oluştu: ' + (err?.message || ''))
+      setBackupStatusType('error')
+    }
+  }
+
+  const handleEncryptAndConnect = async (): Promise<void> => {
+    if (!pendingDrivePath) return
+    if (!authSettings.hasBackupPassphrase) {
+      // The folder is connected once the passphrase is saved
+      handleOpenBackupPassModal()
+      setEnableEncryptAfterPass(true)
+      return
+    }
+    try {
+      await window.api.auth.updateSettings({ encryptBackups: true })
+      setAuthSettings((prev) => ({ ...prev, encryptBackups: true }))
+      await connectDriveFolder(pendingDrivePath)
+    } catch (err: any) {
+      setBackupStatusMessage('Yedek şifreleme açılamadı: ' + (err?.message || ''))
       setBackupStatusType('error')
     }
   }
@@ -319,6 +361,7 @@ export const Settings: React.FC = () => {
       setBackupPassModalOpen(false)
       setBackupStatusMessage('✓ Yedek kurtarma parolası güvenli olarak kaydedildi.')
       setBackupStatusType('success')
+      if (enableEncryptAfterPass && pendingDrivePath) await connectDriveFolder(pendingDrivePath)
     } catch (err: any) {
       setBackupPassError(err?.message || 'Beklenmeyen bir hata oluştu.')
     } finally {
@@ -370,12 +413,18 @@ export const Settings: React.FC = () => {
   }
 
   const handlePerformBackup = async (): Promise<void> => {
+    const typedPath = drivePath.trim()
+    if (typedPath && typedPath !== savedDrivePath && !authSettings.encryptBackups) {
+      setPendingDrivePath(typedPath)
+      return
+    }
     try {
       setIsBackingUp(true)
       setBackupStatusMessage(null)
       const trimmedDrive = drivePath.trim()
       if (trimmedDrive) {
         await window.api.settings.set('google_drive_path', trimmedDrive)
+        setSavedDrivePath(trimmedDrive)
       }
       const res = await window.api.backup.perform()
 
@@ -543,6 +592,16 @@ export const Settings: React.FC = () => {
               Mac'inizde kurulu Google Drive uygulamasının senkronize ettiği bir klasörü (veya büronuzun ortak Drive klasörünü) buradan seçtiğinizde;
               her müvekkil, dava veya ücret kaydettiğinizde ve her yedeklemede tüm verileriniz anında buraya kopyalanır ve Google Drive tarafından otomatik buluta yüklenir.
             </div>
+            {savedDrivePath && !authSettings.encryptBackups && (
+              <div className="mt-2 p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 leading-relaxed flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                <span>
+                  <strong>Bu klasöre giden yedekler şifresiz.</strong> Klasöre erişebilen herkes müvekkil ve mali
+                  kayıtlarınızı açabilir. Aşağıdaki "Yedekleri AES-256 ile Şifrele" seçeneğini açabilirsiniz; daha önce
+                  kopyalanmış şifresiz dosyalar klasörde kalır, onları elle silmeniz gerekir.
+                </span>
+              </div>
+            )}
           </div>
 
           <div>
@@ -1017,6 +1076,40 @@ export const Settings: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Unencrypted cloud copy warning */}
+      <Modal
+        isOpen={pendingDrivePath !== null && !backupPassModalOpen}
+        onClose={() => setPendingDrivePath(null)}
+        title="Yedekler bu klasöre şifresiz gidecek"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600 leading-relaxed">
+            Yedek şifreleme kapalı. Bu klasöre erişebilen herkes, buluta yüklenirse oradaki kopya üzerinden de müvekkil
+            ve mali kayıtlarınızı açabilir.
+          </p>
+          <p className="text-xs font-mono text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-2.5 break-all">
+            {pendingDrivePath}
+          </p>
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => pendingDrivePath && connectDriveFolder(pendingDrivePath)}
+              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+            >
+              Şifresiz Devam Et
+            </button>
+            <button
+              type="button"
+              onClick={handleEncryptAndConnect}
+              className="px-5 py-2 text-xs font-bold rounded-lg bg-[#0F1B2D] hover:bg-slate-800 text-white cursor-pointer"
+            >
+              Şifrele ve Bağla
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Backup Passphrase Modal */}
       {backupPassModalOpen && (

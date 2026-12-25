@@ -1,6 +1,7 @@
 import DatabaseConstructor, { Database as BetterSqlite3Database } from 'better-sqlite3-multiple-ciphers'
 import { dirname } from 'path'
 import fs from 'fs'
+import { compareTr, includesTr } from '../shared/turkishText'
 import {
   cleanupMigrationLeftovers,
   dbFileState,
@@ -546,7 +547,8 @@ export class Database {
   // ─── CLIENTS ───
 
   public getAllClients(): Client[] {
-    return this.db.prepare(`SELECT * FROM clients ORDER BY name ASC`).all() as Client[]
+    const clients = this.db.prepare(`SELECT * FROM clients`).all() as Client[]
+    return clients.sort((a, b) => compareTr(a.name, b.name))
   }
 
   public getClientById(id: number): Client | null {
@@ -590,12 +592,10 @@ export class Database {
   }
 
   public searchClients(query: string): Client[] {
-    const pattern = `%${(query || '').trim()}%`
-    return this.db.prepare(`
-      SELECT * FROM clients
-      WHERE name LIKE ? OR tc_no LIKE ? OR phone LIKE ? OR email LIKE ?
-      ORDER BY name ASC
-    `).all(pattern, pattern, pattern, pattern) as Client[]
+    const q = (query || '').trim()
+    return this.getAllClients().filter((c) =>
+      [c.name, c.tc_no, c.phone, c.email].some((field) => includesTr(field, q))
+    )
   }
 
   // ─── CASES ───
@@ -1528,21 +1528,31 @@ export class Database {
 
   // ─── NOTES ───
 
+  /**
+   * The note typed while creating a client lives in clients.notes until the notes are
+   * first saved; it is shown together with the saved note so it never goes missing.
+   */
   public getNotesByClientId(clientId: number): { content: string } {
     const row = this.db.prepare(`
-      SELECT content FROM client_notes WHERE client_id = ?
-    `).get(clientId) as { content: string } | undefined
-    return { content: row ? row.content : '' }
+      SELECT c.notes AS initial, n.content AS saved
+      FROM clients c LEFT JOIN client_notes n ON n.client_id = c.id
+      WHERE c.id = ?
+    `).get(clientId) as { initial: string | null; saved: string | null } | undefined
+    return { content: [row?.initial, row?.saved].filter(Boolean).join('\n\n') }
   }
 
   public saveNote(clientId: number, content: string): void {
-    this.db.prepare(`
-      INSERT INTO client_notes (client_id, content, updated_at)
-      VALUES (?, ?, datetime('now', 'localtime'))
-      ON CONFLICT(client_id) DO UPDATE SET
-        content = excluded.content,
-        updated_at = excluded.updated_at
-    `).run(clientId, content)
+    this.db.transaction(() => {
+      this.db.prepare(`
+        INSERT INTO client_notes (client_id, content, updated_at)
+        VALUES (?, ?, datetime('now', 'localtime'))
+        ON CONFLICT(client_id) DO UPDATE SET
+          content = excluded.content,
+          updated_at = excluded.updated_at
+      `).run(clientId, content)
+      // The saved text already includes the creation note (see getNotesByClientId)
+      this.db.prepare(`UPDATE clients SET notes = NULL WHERE id = ?`).run(clientId)
+    })()
   }
 
   // ─── CALENDAR EVENTS ───

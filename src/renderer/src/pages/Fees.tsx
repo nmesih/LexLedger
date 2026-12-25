@@ -16,6 +16,8 @@ import Header from '../components/layout/Header'
 import StatCard from '../components/ui/StatCard'
 import { Fee } from '../types'
 import { formatTrDate } from '../utils/date'
+import { usePrivacyMode } from '../utils/usePrivacyMode'
+import { includesTr } from '../../../shared/turkishText'
 
 type PaymentFilterStatus = 'ALL' | 'PAID' | 'PARTIAL' | 'UNPAID'
 
@@ -25,7 +27,7 @@ export const Fees: React.FC = () => {
   const [fees, setFees] = useState<Fee[]>([])
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
-  const [isMasked, setIsMasked] = useState<boolean>(true)
+  const { isMasked, toggleMask } = usePrivacyMode()
 
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [filterStatus, setFilterStatus] = useState<PaymentFilterStatus>('ALL')
@@ -62,9 +64,9 @@ export const Fees: React.FC = () => {
     const remaining = Math.max(0, fee.total_amount - collected)
 
     const matchesQuery =
-      fee.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (fee.client_name && fee.client_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (fee.case_title && fee.case_title.toLowerCase().includes(searchQuery.toLowerCase()))
+      includesTr(fee.description, searchQuery) ||
+      includesTr(fee.client_name, searchQuery) ||
+      includesTr(fee.case_title, searchQuery)
 
     let matchesFilter = true
     if (filterStatus === 'PAID') {
@@ -86,7 +88,7 @@ export const Fees: React.FC = () => {
         actionButton={
           <button
             type="button"
-            onClick={() => setIsMasked((prev) => !prev)}
+            onClick={toggleMask}
             title={isMasked ? 'Miktarları Göster' : 'Miktarları Gizle'}
             className="flex items-center gap-2 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 rounded-lg border border-slate-200 shadow-sm text-sm font-medium transition-colors cursor-pointer"
           >
@@ -114,7 +116,7 @@ export const Fees: React.FC = () => {
           icon={Coins}
           color="gold"
           isMasked={isMasked}
-          onToggleMask={() => setIsMasked((prev) => !prev)}
+          onToggleMask={toggleMask}
         />
         <StatCard
           title="Toplam Tahsil Edilen"
@@ -123,7 +125,7 @@ export const Fees: React.FC = () => {
           icon={TrendingUp}
           color="green"
           isMasked={isMasked}
-          onToggleMask={() => setIsMasked((prev) => !prev)}
+          onToggleMask={toggleMask}
         />
         <StatCard
           title="Toplam Bekleyen Alacak"
@@ -132,7 +134,7 @@ export const Fees: React.FC = () => {
           icon={Clock}
           color="red"
           isMasked={isMasked}
-          onToggleMask={() => setIsMasked((prev) => !prev)}
+          onToggleMask={toggleMask}
         />
       </div>
 

@@ -17,6 +17,7 @@ import Badge from '../components/ui/Badge'
 import Modal from '../components/ui/Modal'
 import { Case, Client } from '../types'
 import { formatTrDate, getTodayYmd } from '../utils/date'
+import { includesTr } from '../../../shared/turkishText'
 
 export const Cases: React.FC = () => {
   const navigate = useNavigate()
@@ -70,10 +71,10 @@ export const Cases: React.FC = () => {
 
   const filteredCases = cases.filter((c) => {
     const matchesQuery =
-      c.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (c.file_no && c.file_no.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (c.court && c.court.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (c.client_name && c.client_name.toLowerCase().includes(searchQuery.toLowerCase()))
+      includesTr(c.title, searchQuery) ||
+      includesTr(c.file_no, searchQuery) ||
+      includesTr(c.court, searchQuery) ||
+      includesTr(c.client_name, searchQuery)
 
     const matchesType = selectedType === 'ALL' || c.type === selectedType
     const matchesStatus = selectedStatus === 'ALL' || c.status === selectedStatus

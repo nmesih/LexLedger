@@ -21,8 +21,11 @@ import {
 import Header from '../components/layout/Header'
 import Modal from '../components/ui/Modal'
 import Badge from '../components/ui/Badge'
+import PrivacyToggle from '../components/ui/PrivacyToggle'
 import { OfficeExpense } from '../types'
 import { formatTrDate, getTodayYmd, parseYmdLocal } from '../utils/date'
+import { MASKED_AMOUNT } from '../utils/privacyMode'
+import { usePrivacyMode } from '../utils/usePrivacyMode'
 
 const MONTH_NAMES = [
   'Ocak',
@@ -99,7 +102,9 @@ export const OfficeExpenses: React.FC = () => {
     loadExpenses()
   }, [loadExpenses])
 
+  const { isMasked } = usePrivacyMode()
   const formatCurrency = (val: number): string => {
+    if (isMasked) return MASKED_AMOUNT
     return (val || 0).toLocaleString('tr-TR', { style: 'currency', currency: 'TRY' })
   }
 
@@ -221,6 +226,7 @@ export const OfficeExpenses: React.FC = () => {
         subtitle="Büro operasyonel ve genel ofis harcamaları"
         actionButton={
           <div className="flex items-center gap-3">
+            <PrivacyToggle />
             {/* Month Year Selector */}
             <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm text-sm">
               <Calendar className="w-4 h-4 text-[#C9A84C]" />
